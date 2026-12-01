@@ -3,7 +3,7 @@ name: jh
 license: Apache-2.0
 metadata:
   author: bladeacer
-  version: "0.1.0"
+  version: "0.3.0"
 description: "Plan first, then implement. Writes one versioned PLAN.md with
   checkbox items and file-level intent, implements only planned work, checks
   the code, and clears completed versions into changelogs."
@@ -12,7 +12,7 @@ arguments:
   properties:
     command:
       type: string
-      enum: ["/jh:plan", "/jh:impl", "/jh:check", "/jh:clear"]
+      enum: ["/jh:plan", "/jh:impl", "/jh:check", "/jh:clear", "/jh:version"]
       description: "The protocol command to run."
     version:
       type: string
@@ -63,7 +63,9 @@ scaffolding. Do not skip the plan file, the checkbox state, or the check gate.
 
 - The **workspace** is the directory that holds the user project.
 - The **plan file** is `PLAN.md` in the workspace root.
-- A **version** is a semantic version section, such as `## v0.2.0`.
+- A **version** is a semantic version section, such as `## v0.2.0`. A
+  prerelease suffix is allowed, such as `## v0.2.0-beta.1`, and sorts before
+  the final release. Build metadata (`+build`) is not a plan version.
 - A **feature** is a `###` heading under a version. A feature is one coherent
   change.
 - A **file entry** is a `Files:` bullet that names a create, edit, delete, or
@@ -90,6 +92,8 @@ These rules are mandatory. Do not wait for the user to type the command.
 3. Code that follows a plan is written: run `/jh:check`. Then mark the
    finished feature complete.
 4. Every item of a version is checked: run `/jh:clear` for that version.
+5. The user asks which version is current, pending, or next: run
+   `/jh:version`.
 
 A request that says `/impl` or `/check` means `/jh:impl` or `/jh:check`.
 When the host does not expose the command server, apply the intent of each
@@ -209,8 +213,11 @@ Check the plan and the code.
    - More than one `*plan.md`.
    - A malformed version, feature, checkbox, or file entry.
    - A feature with no file entry or no checkbox item.
-2. Report warnings for a completed version without a changelog, a missing
-   changelog index entry, and a package version that is ahead of the plan.
+2. Report warnings for the changelog of each completed version: a missing
+   file, a header that names another version, a missing feature heading, and
+   a file with no feature section or list item. Report index drift in both
+   directions, a changelog that belongs to an unfinished version, and a
+   package version that is ahead of the plan.
 3. Run the quality gate: format, lint, test, and build. Use the Tooling Ladder
    that follows. A step with no command is `skipped`. A step after a failure is
    `skipped_after_failure`.
@@ -230,7 +237,8 @@ plan.
 - The action refuses a version with an unchecked item. Do not remove planned
   work.
 - The action writes `docs/changelogs/jh-<version>.md` when the file does not
-  exist. It keeps an existing changelog unchanged.
+  exist. The file name keeps a prerelease suffix, such as
+  `jh-0.2.0-beta.1.md`. It keeps an existing changelog unchanged.
 - The action updates `docs/changelogs/index.md`.
 - The action removes the version section from `PLAN.md`.
 - The action does not change the version in `package.json`. The release step
@@ -240,6 +248,21 @@ plan.
 - Run `/jh:check` after the action.
 
 The `clear` tool accepts `path`, `version`, and `dryRun`.
+
+## /jh:version
+
+Report the version state. The command writes no file.
+
+- The payload names the package version and the plan file.
+- It lists every planned version with its feature, item, checked, and
+  pending counts, the completed and pending versions, and the next version
+  to implement.
+- It lists the changelog versions and the latest changelog.
+- It reports the suggested next range and the basis for the suggestion.
+- It reports the plan issues and warnings.
+
+The `version` tool accepts `path`. Use it for a status request, or for a
+script that needs one payload.
 
 ## Tooling Ladder
 
@@ -289,3 +312,5 @@ command as `skipped`.
 Major version: a breaking change to the plan format or the command protocol.
 Minor version: a new feature or an additive change.
 Patch version: a bug fix or a correction.
+Prerelease: a suffix such as `-beta.1` or `-rc.1` after the version. A
+prerelease sorts before its final release. Build metadata is not allowed.

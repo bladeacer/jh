@@ -18,7 +18,7 @@ if (!fs.existsSync(serverPath)) {
 const project = fs.mkdtempSync(path.join(os.tmpdir(), "jh-mcp-"));
 fs.writeFileSync(
   path.join(project, "PLAN.md"),
-  "# PLAN\n\n## v0.1.0\n\n### Check the server\n\nFiles:\n- edit `src/index.ts`\n\n" +
+  "# PLAN\n\n## v0.1.0-beta.1\n\n### Check the server\n\nFiles:\n- edit `src/index.ts`\n\n" +
     "- [ ] Reply.\n- [ ] Log the reply.\n",
   "utf-8",
 );
@@ -88,7 +88,7 @@ async function run(): Promise<void> {
 
   const tools = await request(2, "tools/list");
   const names = tools.result.tools.map((tool: any) => tool.name).sort();
-  assert.deepEqual(names, ["check", "clear", "impl", "plan"]);
+  assert.deepEqual(names, ["check", "clear", "impl", "plan", "version"]);
 
   const prompts = await request(3, "prompts/list");
   assert.ok(prompts.result.prompts.some((prompt: any) => prompt.name === "jh"));
@@ -101,16 +101,28 @@ async function run(): Promise<void> {
   assert.equal(plan.result.structuredContent.step, "/jh:plan");
   assert.equal(plan.result.structuredContent.payload.pending_items, 2);
 
+  const summary = await request(12, "tools/call", {
+    name: "version",
+    arguments: { path: project },
+  });
+  assert.equal(summary.result.structuredContent.success, true);
+  assert.equal(summary.result.structuredContent.step, "/jh:version");
+  assert.equal(summary.result.structuredContent.payload.plan_file, "PLAN.md");
+  assert.deepEqual(
+    summary.result.structuredContent.payload.pending_versions,
+    ["0.1.0-beta.1"],
+  );
+
   const incompleteClear = await request(5, "tools/call", {
     name: "clear",
-    arguments: { path: project, version: "v0.1.0" },
+    arguments: { path: project, version: "v0.1.0-beta.1" },
   });
   assert.equal(incompleteClear.result.structuredContent.success, false);
   assert.match(incompleteClear.result.structuredContent.payload.error, /unchecked/);
 
   const impl = await request(6, "tools/call", {
     name: "impl",
-    arguments: { path: project, version: "v0.1.0", items: ["Log"] },
+    arguments: { path: project, version: "v0.1.0-beta.1", items: ["Log"] },
   });
   assert.equal(impl.result.structuredContent.success, true);
   assert.deepEqual(
@@ -126,7 +138,7 @@ async function run(): Promise<void> {
     name: "impl",
     arguments: {
       path: project,
-      version: "v0.1.0",
+      version: "v0.1.0-beta.1",
       feature: "Check the server",
       items: ["Log"],
       complete: true,
@@ -137,7 +149,12 @@ async function run(): Promise<void> {
 
   const complete = await request(8, "tools/call", {
     name: "impl",
-    arguments: { path: project, version: "v0.1.0", feature: "Check the server", complete: true },
+    arguments: {
+      path: project,
+      version: "v0.1.0-beta.1",
+      feature: "Check the server",
+      complete: true,
+    },
   });
   assert.equal(complete.result.structuredContent.success, true);
   assert.equal(complete.result.structuredContent.payload.remaining, 0);
@@ -151,22 +168,31 @@ async function run(): Promise<void> {
 
   const clearDryRun = await request(10, "tools/call", {
     name: "clear",
-    arguments: { path: project, version: "v0.1.0", dryRun: true },
+    arguments: { path: project, version: "v0.1.0-beta.1", dryRun: true },
   });
   assert.equal(clearDryRun.result.structuredContent.success, true);
-  assert.deepEqual(clearDryRun.result.structuredContent.payload.removed, ["0.1.0"]);
-  assert.match(fs.readFileSync(path.join(project, "PLAN.md"), "utf-8"), /v0\.1\.0/);
+  assert.deepEqual(clearDryRun.result.structuredContent.payload.removed, ["0.1.0-beta.1"]);
+  assert.match(
+    fs.readFileSync(path.join(project, "PLAN.md"), "utf-8"),
+    /v0\.1\.0-beta\.1/,
+  );
 
   const clear = await request(11, "tools/call", {
     name: "clear",
-    arguments: { path: project, version: "v0.1.0" },
+    arguments: { path: project, version: "v0.1.0-beta.1" },
   });
   assert.equal(clear.result.structuredContent.success, true);
   assert.match(
-    fs.readFileSync(path.join(project, "docs/changelogs/jh-0.1.0.md"), "utf-8"),
-    /### jh 0\.1\.0/,
+    fs.readFileSync(
+      path.join(project, "docs/changelogs/jh-0.1.0-beta.1.md"),
+      "utf-8",
+    ),
+    /### jh 0\.1\.0-beta\.1/,
   );
-  assert.doesNotMatch(fs.readFileSync(path.join(project, "PLAN.md"), "utf-8"), /v0\.1\.0/);
+  assert.doesNotMatch(
+    fs.readFileSync(path.join(project, "PLAN.md"), "utf-8"),
+    /v0\.1\.0-beta\.1/,
+  );
 
   console.log("Pass: MCP handshake, tools, prompt, and full plan loop");
 }

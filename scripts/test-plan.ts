@@ -4,16 +4,20 @@ import os from "node:os";
 import path from "node:path";
 import {
   auditPlan,
+  changelogWarnings,
   clearVersions,
+  compareSemver,
   findPlanFiles,
   generateChangelog,
   markFeatureComplete,
+  normalizeVersion,
   parsePlan,
   parseVersionRange,
   resolveCommand,
   runQualityGate,
   selectImplTargets,
   suggestVersionRange,
+  versionSummary,
   writeChangelogIndex,
 } from "../src/index.ts";
 
@@ -240,6 +244,240 @@ check("runQualityGate dry run reports commands without running them", () => {
   assert.equal(gate.failures, 0);
   assert.equal(gate.steps.test.status, "dry_run");
   assert.equal(gate.steps.format.status, "skipped");
+});
+
+const PRERELEASE = `# PLAN
+
+## v0.2.0-beta.1
+
+### Add prerelease parsing
+
+Files:
+- edit \`src/index.ts\`
+
+- [ ] Parse a prerelease suffix.
+
+## v0.2.0
+
+### Ship the final release
+
+Files:
+- edit \`package.json\`
+
+- [ ] Promote the release.
+`;
+
+check("parsePlan keeps a prerelease version next to its final release", () => {
+  const plan = parsePlan(PRERELEASE);
+  assert.deepEqual(plan.errors, []);
+  assert.deepEqual(
+    plan.versions.map((version) => version.version),
+    ["0.2.0-beta.1", "0.2.0"],
+  );
+});
+
+check("normalizeVersion keeps a prerelease and rejects build metadata", () => {
+  assert.equal(normalizeVersion("v0.2.0-beta.1"), "0.2.0-beta.1");
+  assert.equal(normalizeVersion("0.2.0-rc.2"), "0.2.0-rc.2");
+  assert.equal(normalizeVersion("0.2.0+build.7"), null);
+  assert.equal(normalizeVersion("0.2.0-01"), null);
+});
+
+check("parsePlan rejects build metadata with a clear error", () => {
+  const plan = parsePlan("# PLAN\n\n## v0.2.0+build.7\n");
+  assert.equal(plan.versions.length, 0);
+  assert.match(plan.errors[0], /build metadata/);
+});
+
+check("compareSemver orders prereleases before the final release", () => {
+  const order = [
+    "0.2.0-alpha",
+    "0.2.0-alpha.1",
+    "0.2.0-beta.2",
+    "0.2.0-beta.11",
+    "0.2.0-rc.1",
+    "0.2.0",
+  ];
+  for (let i = 1; i < order.length; i++) {
+    assert.ok(compareSemver(order[i - 1], order[i]) < 0, `${order[i - 1]} < ${order[i]}`);
+  }
+  assert.equal(compareSemver("v0.2.0", "0.2.0"), 0);
+});
+
+check("selectImplTargets puts a prerelease before its final release", () => {
+  const selection = selectImplTargets(parsePlan(PRERELEASE));
+  assert.equal(selection.targets[0].version, "0.2.0-beta.1");
+  const final = selectImplTargets(parsePlan(PRERELEASE), "v0.2.0");
+  assert.equal(final.targets[0].feature.title, "Ship the final release");
+});
+
+check("parseVersionRange accepts a prerelease bound", () => {
+  assert.equal(parseVersionRange("v0.2.0-beta.1..v0.2.0"), "v0.2.0-beta.1..v0.2.0");
+  assert.equal(parseVersionRange("v0.2.0..v0.2.0-beta.1"), null);
+});
+
+check("clearVersions writes a changelog for a prerelease", () => {
+  const root = tempProject({ "PLAN.md": PRERELEASE });
+  markFeatureComplete(root, "v0.2.0-beta.1", "Add prerelease parsing");
+  const result = clearVersions(root, "v0.2.0-beta.1");
+  assert.deepEqual(result.written, ["docs/changelogs/jh-0.2.0-beta.1.md"]);
+  assert.deepEqual(result.remaining_versions, ["0.2.0"]);
+  const index = fs.readFileSync(path.join(root, "docs/changelogs/index.md"), "utf-8");
+  assert.match(index, /jh-0\.2\.0-beta\.1\.md/);
+});
+
+check("suggestVersionRange keeps an unreleased prerelease", () => {
+  const root = tempProject({ "package.json": JSON.stringify({ version: "0.2.0-beta.1" }) });
+  assert.equal(suggestVersionRange(root).suggested_range, "v0.2.0-beta.1");
+});
+
+check("suggestVersionRange promotes a released prerelease", () => {
+  const root = tempProject({
+    "package.json": JSON.stringify({ version: "0.2.0-beta.1" }),
+    "docs/changelogs/jh-0.2.0-beta.1.md": "# released\n",
+  });
+  assert.equal(suggestVersionRange(root).suggested_range, "v0.2.0");
+});
+
+check("suggestVersionRange moves past a released final release", () => {
+  const root = tempProject({
+    "package.json": JSON.stringify({ version: "0.2.0" }),
+    "docs/changelogs/jh-0.2.0.md": "# released\n",
+  });
+  assert.equal(suggestVersionRange(root).suggested_range, "v0.3.0");
+});
+
+const COMPLETE_PLAN = `# PLAN
+
+## v0.2.0
+
+### Add parser
+
+Files:
+- edit \`src/a.ts\`
+
+- [x] Parse.
+`;
+
+const GOOD_CHANGELOG = `### jh 0.2.0
+
+Date: _2026-12-01_
+
+## New Features
+
+### Add parser
+
+- Parse.
+`;
+
+const GOOD_INDEX = "# jh Changelogs\n\n<!-- CHANGELOG_LIST -->\n- [0.2.0](jh-0.2.0.md)\n";
+
+check("changelogWarnings accepts a generated changelog", () => {
+  const plan = parsePlan(COMPLETE_PLAN);
+  const root = tempProject({
+    "docs/changelogs/jh-0.2.0.md": generateChangelog(
+      "0.2.0",
+      plan.versions[0].features,
+      "2026-12-01",
+    ),
+    "docs/changelogs/index.md": GOOD_INDEX,
+  });
+  assert.deepEqual(changelogWarnings(root, plan), [
+    "Version v0.2.0 has a changelog but is still in PLAN.md. " +
+      "Run /jh:clear to remove the section.",
+  ]);
+});
+
+check("changelogWarnings reports a header and feature mismatch", () => {
+  const root = tempProject({
+    "PLAN.md": COMPLETE_PLAN,
+    "docs/changelogs/jh-0.2.0.md": "### jh 0.1.9\n\nNo feature here.\n",
+    "docs/changelogs/index.md": GOOD_INDEX,
+  });
+  const warnings = auditPlan(root).warnings;
+  assert.ok(warnings.some((warning) => warning.includes('must start with "### jh 0.2.0"')));
+  assert.ok(warnings.some((warning) => warning.includes('does not mention feature "Add parser"')));
+  assert.ok(warnings.some((warning) => warning.includes("holds no feature section or list item")));
+});
+
+check("changelogWarnings reports index drift in both directions", () => {
+  const root = tempProject({
+    "PLAN.md": COMPLETE_PLAN,
+    "docs/changelogs/jh-0.2.0.md": GOOD_CHANGELOG,
+    "docs/changelogs/index.md": "# jh Changelogs\n\n- [0.1.0](jh-0.1.0.md)\n",
+  });
+  const warnings = auditPlan(root).warnings;
+  assert.ok(warnings.some((warning) => warning.includes("does not link v0.2.0")));
+  assert.ok(warnings.some((warning) => warning.includes("links jh-0.1.0.md, which does not exist")));
+});
+
+check("changelogWarnings reports a missing index", () => {
+  const root = tempProject({
+    "PLAN.md": COMPLETE_PLAN,
+    "docs/changelogs/jh-0.2.0.md": GOOD_CHANGELOG,
+  });
+  assert.ok(auditPlan(root).warnings.some((warning) => warning.includes("index.md is missing")));
+});
+
+check("auditPlan warns when a completed version has no changelog", () => {
+  const root = tempProject({ "PLAN.md": COMPLETE_PLAN });
+  assert.ok(auditPlan(root).warnings.some((warning) => warning.includes("has no changelog")));
+});
+
+check("auditPlan warns about a changelog for an unfinished version", () => {
+  const root = tempProject({
+    "PLAN.md":
+      "# PLAN\n\n## v0.3.0\n\n### Later work\n\nFiles:\n- edit `src/a.ts`\n\n- [ ] Do it.\n",
+    "docs/changelogs/jh-0.3.0.md": "### jh 0.3.0\n\n### Later work\n\n- Done early.\n",
+    "docs/changelogs/index.md": "# jh Changelogs\n\n- [0.3.0](jh-0.3.0.md)\n",
+  });
+  assert.ok(
+    auditPlan(root).warnings.some((warning) => warning.includes("still has unchecked item(s)")),
+  );
+});
+
+check("auditPlan warns about a changelog file name without a version", () => {
+  const root = tempProject({
+    "PLAN.md":
+      "# PLAN\n\n## v0.2.0\n\n### Later work\n\nFiles:\n- edit `src/a.ts`\n\n- [ ] Do it.\n",
+    "docs/changelogs/jh-latest.md": "# notes\n",
+    "docs/changelogs/index.md": "# jh Changelogs\n\n- [latest](jh-latest.md)\n",
+  });
+  assert.ok(
+    auditPlan(root).warnings.some((warning) =>
+      warning.includes("does not follow jh-<version>.md"),
+    ),
+  );
+});
+
+check("versionSummary joins the package, plan, changelog, and suggestion", () => {
+  const root = tempProject({
+    "package.json": JSON.stringify({ version: "0.2.0" }),
+    "PLAN.md": PRERELEASE,
+    "docs/changelogs/jh-0.2.0-beta.1.md": "### jh 0.2.0-beta.1\n\n- Work.\n",
+    "docs/changelogs/jh-0.2.0.md": "### jh 0.2.0\n\n- Work.\n",
+    "docs/changelogs/index.md":
+      "# jh Changelogs\n\n- [0.2.0](jh-0.2.0.md)\n- [0.2.0-beta.1](jh-0.2.0-beta.1.md)\n",
+  });
+  const summary = versionSummary(root);
+  assert.equal(summary.package_version, "0.2.0");
+  assert.equal(summary.plan_file, "PLAN.md");
+  assert.deepEqual(summary.pending_versions, ["0.2.0-beta.1", "0.2.0"]);
+  assert.deepEqual(summary.completed_versions, []);
+  assert.equal(summary.next_version, "0.2.0-beta.1");
+  assert.deepEqual(summary.changelogs, ["0.2.0-beta.1", "0.2.0"]);
+  assert.equal(summary.latest_changelog, "0.2.0");
+  assert.equal(summary.suggested_range, "v0.3.0");
+  assert.equal(summary.versions[0].pending, 1);
+});
+
+check("versionSummary reports a missing plan", () => {
+  const root = tempProject({ "package.json": JSON.stringify({ version: "0.1.0" }) });
+  const summary = versionSummary(root);
+  assert.equal(summary.plan_file, null);
+  assert.equal(summary.next_version, null);
+  assert.equal(summary.suggested_range, "v0.1.0");
+  assert.ok(summary.issues.some((issue) => issue.includes("No PLAN.md")));
 });
 
 console.log(`Status: ${passed} plan tests passed.`);

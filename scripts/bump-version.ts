@@ -5,26 +5,27 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
 const target = process.argv[2];
+const versionText = "\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?";
 
-if (!target || !/^\d+\.\d+\.\d+$/.test(target)) {
-  console.error("Usage: pnpm tsx scripts/bump-version.ts <major.minor.patch>");
+if (!target || !new RegExp(`^${versionText}$`).test(target)) {
+  console.error("Usage: pnpm tsx scripts/bump-version.ts <major.minor.patch>[-prerelease]");
   process.exit(1);
 }
 
 const files = [
   {
     file: "package.json",
-    pattern: /"version":\s*"\d+\.\d+\.\d+"/,
+    pattern: new RegExp(`"version":\\s*"${versionText}"`),
     replacement: `"version": "${target}"`,
   },
   {
     file: "src/index.ts",
-    pattern: /version:\s*"\d+\.\d+\.\d+"/,
+    pattern: new RegExp(`version:\\s*"${versionText}"`),
     replacement: `version: "${target}"`,
   },
   {
     file: "SKILL.md",
-    pattern: /version:\s*"\d+\.\d+\.\d+"/,
+    pattern: new RegExp(`version:\\s*"${versionText}"`),
     replacement: `version: "${target}"`,
   },
 ];

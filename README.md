@@ -25,16 +25,21 @@ protocol tools over Model Context Protocol:
 - **`impl`** -- Select the pending features that an implementation must
   change, with their file entries. Mark one feature complete after the
   change.
-- **`check`** -- Audit the plan, then run format, lint, test, and build with
-  the Tooling Ladder.
+- **`check`** -- Audit the plan and the changelogs, then run format, lint,
+  test, and build with the Tooling Ladder.
 - **`clear`** -- Write the changelog of a completed version and remove that
   version from `PLAN.md`. Refuses a version with an unchecked item.
+- **`version`** -- Report the package version, the plan progress, the
+  changelog versions, and the suggested next range. Read-only.
 
 The server also registers a `jh` prompt that returns the `SKILL.md` content
 for the active workspace. This prompt is for Bare Skill Mode.
 
 These tools map 1:1 to the slash commands in `SKILL.md`. The skill runs
-standalone; the server is an optional programmatic front end.
+standalone; the server is an optional programmatic front end. `version` is
+the read-only status command: it reports the package version, each planned
+version with its pending count, the changelog versions, and the suggested
+next range in one payload.
 
 Every path-taking tool accepts a `path` argument (default `.`). Absolute
 paths are preserved; `~` expands to `$HOME`; set `JH_WORKSPACE` to override
@@ -56,7 +61,7 @@ files.
 
 ## The Plan File
 
-`PLAN.md` is the whole plan. jh refuses a second `*plan.md` file.
+`PLAN.md` is the whole plan. jh refuses a second `*plan.md` file. For example:
 
 ```markdown
 # PLAN
@@ -91,6 +96,11 @@ model that plans well reads the same files anyway.
 A version is complete when every item under it is checked. `/jh:check` reports
 the completed versions, and `/jh:clear` turns each one into
 `docs/changelogs/jh-<version>.md`.
+
+A version heading may hold a prerelease suffix, such as `## v0.2.0-beta.1`. A
+prerelease sorts before its final release, and its changelog is
+`docs/changelogs/jh-0.2.0-beta.1.md`. Build metadata (`+build`) is not a plan
+version.
 
 ## Version Ranges
 
@@ -220,6 +230,9 @@ The documentation follows the vendored
 ## Changelogs
 
 Release notes live in [`docs/changelogs/`](docs/changelogs/index.md).
+`/jh:check` warns about a changelog that misses the version header, a planned
+feature, or a feature section, and about an index that does not match the
+changelog files.
 
 ## License
 

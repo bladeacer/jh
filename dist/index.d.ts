@@ -25,9 +25,18 @@ export interface ParsedPlan {
     versions: PlanVersion[];
     errors: string[];
 }
-/** Normalize a version argument to the `major.minor.patch` form. */
+/**
+ * Normalize a version argument. The result keeps a prerelease suffix, such
+ * as `0.2.0-beta.1`, and drops the leading `v`. Build metadata is not a
+ * plan version, so it returns null.
+ */
 export declare function normalizeVersion(raw: string): string | null;
-/** Compare two semantic versions by their numeric parts. */
+/**
+ * Compare two semantic versions. A prerelease sorts before its final
+ * release, and prerelease identifiers follow the semantic version rules.
+ * Invalid versions fall back to a numeric comparison of their first three
+ * parts.
+ */
 export declare function compareSemver(a: string, b: string): number;
 /**
  * Parse the content of a plan file.
@@ -46,15 +55,17 @@ export declare function readPlan(root: string): {
     content: string;
     plan: ParsedPlan;
 };
-/** Count the features, items, and checked items of one plan version. */
-export declare function versionStats(version: PlanVersion): {
+/** The progress of one plan version. */
+export interface VersionStats {
     version: string;
     features: number;
     items: number;
     checked: number;
     pending: number;
     completed: boolean;
-};
+}
+/** Count the features, items, and checked items of one plan version. */
+export declare function versionStats(version: PlanVersion): VersionStats;
 /** Return the versions that hold no pending item, in ascending order. */
 export declare function completedVersions(plan: ParsedPlan): PlanVersion[];
 export interface ImplTarget {
@@ -107,6 +118,14 @@ export interface ClearResult {
  * changelog that already exists is kept unchanged.
  */
 export declare function clearVersions(root: string, versionFilter?: string, dryRun?: boolean): ClearResult;
+/**
+ * Check the changelog directory against the plan and the index.
+ *
+ * The check covers the changelog header, the feature headings of a
+ * completed version, empty changelogs, a version that still has a changelog
+ * while unfinished, and index drift in both directions.
+ */
+export declare function changelogWarnings(root: string, plan: ParsedPlan): string[];
 export interface PlanAudit {
     plan_file: string | null;
     plan_files: string[];
@@ -128,6 +147,30 @@ export declare function suggestVersionRange(root: string): {
     suggested_range: string;
     basis: string;
 };
+/** The read-only version state of one project. */
+export interface VersionSummary {
+    package_version: string | null;
+    plan_file: string | null;
+    plan_files: string[];
+    versions: VersionStats[];
+    completed_versions: string[];
+    pending_versions: string[];
+    next_version: string | null;
+    changelogs: string[];
+    latest_changelog: string | null;
+    suggested_range: string;
+    basis: string;
+    issues: string[];
+    warnings: string[];
+}
+/**
+ * Report the version state of a project without writing any file.
+ *
+ * The summary joins the package version, the plan progress, the changelog
+ * files, and the suggested next range. A script reads one payload instead of
+ * several tool replies.
+ */
+export declare function versionSummary(root: string): VersionSummary;
 /** Validate and normalize a version range such as `v0.2.0..v0.3.0`. */
 export declare function parseVersionRange(raw: string): string | null;
 export type ProjectStep = "format" | "lint" | "test" | "build";

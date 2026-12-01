@@ -124,21 +124,102 @@ export interface ParsedPlan {
   errors: string[];
 }
 
-/** Read the semantic version of a heading, without the `v` prefix. */
-function headingVersion(text: string): string | null {
-  const match = /^v?(\d+\.\d+\.\d+)(?:[-+][0-9A-Za-z.-]+)?$/.exec(text.trim());
-  return match ? match[1] : null;
+/** A parsed semantic version, without the leading `v` and build metadata. */
+interface SemVerParts {
+  major: number;
+  minor: number;
+  patch: number;
+  prerelease: string[];
 }
 
-/** Normalize a version argument to the `major.minor.patch` form. */
+/**
+ * The semantic version grammar of a plan heading. Build metadata is absent
+ * because it does not change precedence.
+ */
+const SEMVER_PATTERN = new RegExp(
+  "^v?(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)" +
+    "(?:-((?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)" +
+    "(?:\\.(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*))*))?$",
+);
+
+/** Parse a version string, including its prerelease identifiers. */
+function parseSemver(raw: string): SemVerParts | null {
+  const match = SEMVER_PATTERN.exec(raw.trim());
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease: match[4] ? match[4].split(".") : [],
+  };
+}
+
+/** Format version parts without the `v` prefix. */
+function formatVersion(parts: SemVerParts): string {
+  const base = `${parts.major}.${parts.minor}.${parts.patch}`;
+  return parts.prerelease.length > 0 ? `${base}-${parts.prerelease.join(".")}` : base;
+}
+
+/** Read the semantic version of a heading, without the `v` prefix. */
+function headingVersion(text: string): string | null {
+  const parts = parseSemver(text);
+  return parts ? formatVersion(parts) : null;
+}
+
+/**
+ * Normalize a version argument. The result keeps a prerelease suffix, such
+ * as `0.2.0-beta.1`, and drops the leading `v`. Build metadata is not a
+ * plan version, so it returns null.
+ */
 export function normalizeVersion(raw: string): string | null {
   return headingVersion(raw);
 }
 
-/** Compare two semantic versions by their numeric parts. */
+/** Compare two prerelease identifier lists with the semantic version rules. */
+function comparePrerelease(a: string[], b: string[]): number {
+  if (a.length === 0 && b.length === 0) return 0;
+  if (a.length === 0) return 1;
+  if (b.length === 0) return -1;
+  const length = Math.max(a.length, b.length);
+  for (let i = 0; i < length; i++) {
+    const left = a[i];
+    const right = b[i];
+    if (left === undefined) return -1;
+    if (right === undefined) return 1;
+    const leftNumeric = /^\d+$/.test(left);
+    const rightNumeric = /^\d+$/.test(right);
+    if (leftNumeric && rightNumeric) {
+      const diff = Number(left) - Number(right);
+      if (diff !== 0) return diff;
+    } else if (leftNumeric !== rightNumeric) {
+      return leftNumeric ? -1 : 1;
+    } else if (left !== right) {
+      return left < right ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
+/**
+ * Compare two semantic versions. A prerelease sorts before its final
+ * release, and prerelease identifiers follow the semantic version rules.
+ * Invalid versions fall back to a numeric comparison of their first three
+ * parts.
+ */
 export function compareSemver(a: string, b: string): number {
-  const pa = a.replace(/^v/, "").split(/[.+-]/).slice(0, 3).map(Number);
-  const pb = b.replace(/^v/, "").split(/[.+-]/).slice(0, 3).map(Number);
+  const left = parseSemver(a);
+  const right = parseSemver(b);
+  if (left && right) {
+    for (const key of ["major", "minor", "patch"] as const) {
+      const diff = left[key] - right[key];
+      if (diff !== 0) return diff;
+    }
+    return comparePrerelease(left.prerelease, right.prerelease);
+  }
+  const loose = (text: string): number[] =>
+    text.replace(/^v/, "").split(/[.+-]/).slice(0, 3).map(Number);
+  const pa = loose(a);
+  const pb = loose(b);
   for (let i = 0; i < 3; i++) {
     const diff = (pa[i] || 0) - (pb[i] || 0);
     if (diff !== 0) return diff;
@@ -197,7 +278,14 @@ export function parsePlan(content: string): ParsedPlan {
       const raw = versionHeading[1].trim();
       const version = headingVersion(raw);
       if (!version) {
-        errors.push(`Line ${lineNo}: "${line}" is not a version heading. Use "# PLAN" and "## v0.1.0".`);
+        const build = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\+[0-9A-Za-z.-]+$/.test(raw);
+        errors.push(
+          build
+            ? `Line ${lineNo}: "${line}" holds build metadata. Plan versions use ` +
+                `"## v0.2.0" or "## v0.2.0-beta.1".`
+            : `Line ${lineNo}: "${line}" is not a version heading. Use ` +
+                `"# PLAN" and "## v0.1.0".`,
+        );
         currentVersion = null;
         currentFeature = null;
         inFiles = false;
@@ -299,15 +387,18 @@ export function readPlan(root: string): {
   return { file, planFiles, content, plan: parsePlan(content) };
 }
 
-/** Count the features, items, and checked items of one plan version. */
-export function versionStats(version: PlanVersion): {
+/** The progress of one plan version. */
+export interface VersionStats {
   version: string;
   features: number;
   items: number;
   checked: number;
   pending: number;
   completed: boolean;
-} {
+}
+
+/** Count the features, items, and checked items of one plan version. */
+export function versionStats(version: PlanVersion): VersionStats {
   const items = version.features.reduce((sum, feature) => sum + feature.items.length, 0);
   const checked = version.features.reduce(
     (sum, feature) => sum + feature.items.filter((item) => item.checked).length,
@@ -495,6 +586,12 @@ function changelogPath(root: string, version: string): string {
   return path.join(root, CHANGELOG_DIR, `${CHANGELOG_PREFIX}${version}.md`);
 }
 
+/** Read the version of a `jh-<version>.md` file name, or null. */
+function changelogVersion(name: string): string | null {
+  if (!name.startsWith(CHANGELOG_PREFIX) || !name.endsWith(".md")) return null;
+  return normalizeVersion(name.slice(CHANGELOG_PREFIX.length, -3));
+}
+
 /** Generate changelog text from the checked plan features of one version. */
 export function generateChangelog(
   version: string,
@@ -539,7 +636,7 @@ export function writeChangelogIndex(root: string): void {
   fs.mkdirSync(dir, { recursive: true });
   const versions = fs
     .readdirSync(dir)
-    .map((name) => /^jh-(\d+\.\d+\.\d+)\.md$/.exec(name)?.[1])
+    .map((name) => changelogVersion(name))
     .filter((version): version is string => Boolean(version))
     .sort((a, b) => compareSemver(b, a));
 
@@ -664,6 +761,101 @@ export function clearVersions(
   };
 }
 
+/** Return the feature headings of one changelog file. */
+function changelogHeadings(content: string): string[] {
+  return content
+    .split("\n")
+    .map((line) => /^###\s+(.+?)\s*$/.exec(line.trim())?.[1])
+    .filter((title): title is string => Boolean(title));
+}
+
+/**
+ * Check the changelog directory against the plan and the index.
+ *
+ * The check covers the changelog header, the feature headings of a
+ * completed version, empty changelogs, a version that still has a changelog
+ * while unfinished, and index drift in both directions.
+ */
+export function changelogWarnings(root: string, plan: ParsedPlan): string[] {
+  const warnings: string[] = [];
+  const dir = path.join(root, CHANGELOG_DIR);
+  const names = isDirectory(dir) ? fs.readdirSync(dir).sort() : [];
+  const entries = names
+    .filter((name) => name.startsWith(CHANGELOG_PREFIX) && name.endsWith(".md"))
+    .map((name) => ({ name, version: changelogVersion(name) }));
+  const versioned: string[] = [];
+  for (const entry of entries) {
+    if (!entry.version) {
+      warnings.push(
+        `${CHANGELOG_DIR}/${entry.name} does not follow ${CHANGELOG_PREFIX}<version>.md.`,
+      );
+      continue;
+    }
+    versioned.push(entry.version);
+  }
+
+  const completed = completedVersions(plan);
+  for (const version of completed) {
+    const name = `${CHANGELOG_PREFIX}${version.version}.md`;
+    const full = path.join(dir, name);
+    if (!fs.existsSync(full)) {
+      warnings.push(`Version v${version.version} is implemented but has no changelog. Run /jh:clear.`);
+      continue;
+    }
+    warnings.push(
+      `Version v${version.version} has a changelog but is still in PLAN.md. ` +
+        "Run /jh:clear to remove the section.",
+    );
+    const content = fs.readFileSync(full, "utf-8");
+    const headings = changelogHeadings(content);
+    if (headings[0]?.toLowerCase() !== `jh ${version.version}`.toLowerCase()) {
+      warnings.push(`${CHANGELOG_DIR}/${name} must start with "### jh ${version.version}".`);
+    }
+    const titleSet = new Set(headings.map((title) => title.toLowerCase()));
+    for (const feature of version.features) {
+      if (!titleSet.has(feature.title.toLowerCase())) {
+        warnings.push(`${CHANGELOG_DIR}/${name} does not mention feature "${feature.title}".`);
+      }
+    }
+    const hasBullet = content.split("\n").some((line) => /^[-*]\s+\S/.test(line.trim()));
+    if (headings.length < 2 && !hasBullet) {
+      warnings.push(`${CHANGELOG_DIR}/${name} holds no feature section or list item.`);
+    }
+  }
+
+  for (const version of plan.versions) {
+    if (versionStats(version).completed) continue;
+    if (fs.existsSync(changelogPath(root, version.version))) {
+      warnings.push(
+        `Version v${version.version} has a changelog but still has unchecked item(s). ` +
+          "Finish the version or correct the changelog.",
+      );
+    }
+  }
+
+  const indexPath = path.join(dir, "index.md");
+  if (!fs.existsSync(indexPath)) {
+    if (versioned.length > 0) {
+      warnings.push(`${CHANGELOG_DIR}/index.md is missing. Run /jh:clear.`);
+    }
+    return warnings;
+  }
+  const index = fs.readFileSync(indexPath, "utf-8");
+  for (const version of versioned) {
+    if (!index.includes(`${CHANGELOG_PREFIX}${version}.md`)) {
+      warnings.push(`${CHANGELOG_DIR}/index.md does not link v${version}. Run /jh:clear.`);
+    }
+  }
+  for (const match of index.matchAll(/\]\(([^)\s]+)\)/g)) {
+    const link = match[1];
+    if (!link.startsWith(CHANGELOG_PREFIX) || !link.endsWith(".md")) continue;
+    if (!fs.existsSync(path.join(dir, link))) {
+      warnings.push(`${CHANGELOG_DIR}/index.md links ${link}, which does not exist.`);
+    }
+  }
+  return warnings;
+}
+
 // --- Plan audit -------------------------------------------------------
 export interface PlanAudit {
   plan_file: string | null;
@@ -721,22 +913,7 @@ export function auditPlan(root: string): PlanAudit {
     }
   }
 
-  for (const version of completed) {
-    const filePath = changelogPath(root, version.version);
-    if (!fs.existsSync(filePath)) {
-      warnings.push(
-        `Version v${version.version} is implemented but has no changelog. Run /jh:clear.`,
-      );
-      continue;
-    }
-    const indexPath = path.join(root, CHANGELOG_DIR, "index.md");
-    if (fs.existsSync(indexPath)) {
-      const index = fs.readFileSync(indexPath, "utf-8");
-      if (!index.includes(`${CHANGELOG_PREFIX}${version.version}.md`)) {
-        warnings.push(`docs/changelogs/index.md does not link v${version.version}. Run /jh:clear.`);
-      }
-    }
-  }
+  warnings.push(...changelogWarnings(root, plan));
 
   const packageVersion = readPackageVersion(root);
   if (packageVersion) {
@@ -781,17 +958,94 @@ export function suggestVersionRange(root: string): {
   basis: string;
 } {
   const current = readPackageVersion(root) ?? "0.1.0";
-  const released = fs.existsSync(changelogPath(root, current));
-  const parts = current.split(".").map(Number);
-  const suggested = released
-    ? `${parts[0]}.${parts[1] + 1}.0`
-    : current;
+  const parts = parseSemver(current);
+  if (!parts) {
+    return {
+      current_version: current,
+      suggested_range: `v${current}`,
+      basis: `Version ${current} is not a semantic version. Correct it before planning.`,
+    };
+  }
+  const base = formatVersion({ ...parts, prerelease: [] });
+  if (!fs.existsSync(changelogPath(root, current))) {
+    return {
+      current_version: current,
+      suggested_range: `v${current}`,
+      basis:
+        parts.prerelease.length > 0
+          ? `Pre-release ${current} has no changelog yet, so it is the target.`
+          : `Version ${current} has no changelog yet, so the current version is the target.`,
+    };
+  }
+  if (parts.prerelease.length > 0 && !fs.existsSync(changelogPath(root, base))) {
+    return {
+      current_version: current,
+      suggested_range: `v${base}`,
+      basis: `Pre-release ${current} already has a changelog, so its final release is next.`,
+    };
+  }
+  const next = `${parts.major}.${parts.minor + 1}.0`;
   return {
     current_version: current,
-    suggested_range: `v${suggested}`,
-    basis: released
-      ? `Version ${current} already has a changelog, so the next minor version is next.`
-      : `Version ${current} has no changelog yet, so the current version is the target.`,
+    suggested_range: `v${next}`,
+    basis:
+      parts.prerelease.length > 0
+        ? `The final release ${base} already has a changelog, so the next minor version is next.`
+        : `Version ${current} already has a changelog, so the next minor version is next.`,
+  };
+}
+
+/** The read-only version state of one project. */
+export interface VersionSummary {
+  package_version: string | null;
+  plan_file: string | null;
+  plan_files: string[];
+  versions: VersionStats[];
+  completed_versions: string[];
+  pending_versions: string[];
+  next_version: string | null;
+  changelogs: string[];
+  latest_changelog: string | null;
+  suggested_range: string;
+  basis: string;
+  issues: string[];
+  warnings: string[];
+}
+
+/**
+ * Report the version state of a project without writing any file.
+ *
+ * The summary joins the package version, the plan progress, the changelog
+ * files, and the suggested next range. A script reads one payload instead of
+ * several tool replies.
+ */
+export function versionSummary(root: string): VersionSummary {
+  const audit = auditPlan(root);
+  const { file, plan, planFiles } = readPlan(root);
+  const versions = plan.versions.map(versionStats);
+  const pending = versions
+    .filter((entry) => entry.pending > 0)
+    .sort((a, b) => compareSemver(a.version, b.version));
+  const dir = path.join(root, CHANGELOG_DIR);
+  const changelogs = (isDirectory(dir) ? fs.readdirSync(dir) : [])
+    .map((name) => changelogVersion(name))
+    .filter((version): version is string => Boolean(version))
+    .sort(compareSemver);
+  const suggestion = suggestVersionRange(root);
+  return {
+    package_version: readPackageVersion(root),
+    plan_file: file,
+    plan_files: planFiles,
+    versions,
+    completed_versions: versions.filter((entry) => entry.completed).map((entry) => entry.version),
+    pending_versions: pending.map((entry) => entry.version),
+    next_version: pending[0]?.version ?? null,
+    changelogs,
+    latest_changelog: changelogs.length > 0 ? changelogs[changelogs.length - 1] : null,
+    suggested_range: suggestion.suggested_range,
+    basis: suggestion.basis,
+    issues: audit.issues,
+    warnings: audit.warnings,
   };
 }
 
@@ -1032,7 +1286,7 @@ export function runQualityGate(root: string, dryRun = false): {
 // --- MCP server --------------------------------------------------------
 const server = new McpServer({
   name: "jh",
-  version: "0.1.0",
+  version: "0.3.0",
 });
 
 /** Return the SKILL.md file so a host can load the bare skill. */
@@ -1373,6 +1627,38 @@ server.registerTool(
       );
     } catch (error) {
       return errorReply("/jh:clear", messageOf(error));
+    }
+  },
+);
+
+// Tool: /jh:version
+server.registerTool(
+  "version",
+  {
+    description:
+      "Report the package version, the plan progress, the changelog files, and the " +
+      "suggested next range. Read-only.",
+    inputSchema: {
+      path: PATH_ARG,
+    },
+    outputSchema: ENVELOPE_OUTPUT_SCHEMA,
+  },
+  async (args) => {
+    try {
+      const resolved = targetOrError("/jh:version", args?.path);
+      if ("reply" in resolved) return resolved.reply;
+      const summary = versionSummary(resolved.target);
+      return envelope(
+        "/jh:version",
+        { ...summary },
+        !summary.plan_file
+          ? "Run /jh:plan to write a plan."
+          : summary.next_version
+            ? `Run /jh:impl to implement v${summary.next_version}.`
+            : "Run /jh:check, then run /jh:clear for each completed version.",
+      );
+    } catch (error) {
+      return errorReply("/jh:version", messageOf(error));
     }
   },
 );
