@@ -1,0 +1,54 @@
+.PHONY: help default build typecheck lint test test_unit test_mcp tag release clean
+
+VERSION ?= $(shell node -p "require('./package.json').version")
+
+default: help
+
+help:
+	@echo "jh (计划) - Plan first, then implement"
+	@echo ""
+	@echo "Usage:"
+	@echo "  make build        Bundle src/index.ts -> dist/index.js"
+	@echo "  make typecheck    Check the TypeScript types"
+	@echo "  make lint         Alias for: make typecheck"
+	@echo "  make test         Run unit and MCP integration tests"
+	@echo "  make test_unit    Run plan parser and plan file tests"
+	@echo "  make test_mcp     Build, then run MCP server integration tests"
+	@echo "  make tag          Create and push git tag v$(VERSION)"
+	@echo "  make release      Alias for: make tag"
+	@echo "  make clean        Remove dist/"
+	@echo "  make help         Show this message"
+	@echo ""
+	@echo "Variables:"
+	@echo "  VERSION=$(VERSION)"
+	@echo ""
+	@echo "Example:"
+	@echo "  make tag VERSION=0.1.0"
+
+build:
+	pnpm run build
+
+typecheck:
+	pnpm run typecheck
+
+lint: typecheck
+
+test:
+	pnpm run test
+
+test_unit:
+	pnpm run test:unit
+
+test_mcp:
+	pnpm run test:mcp
+
+tag:
+	@echo "[Release] Creating and pushing git tag v$(VERSION)..."
+	git tag "v$(VERSION)" -m "$(VERSION)"
+	git push origin "v$(VERSION)"
+	@echo "[Release] Tag pushed. GitHub Actions will draft the release."
+
+release: tag
+
+clean:
+	rm -rf dist

@@ -1,0 +1,1386 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { fileURLToPath } from "url";
+import { execFileSync } from "child_process";
+
+// --- Structured JSON envelope ----------------------------------------
+interface Envelope {
+  success: boolean;
+  step: string;
+  payload: Record<string, unknown>;
+  next_action: string;
+  [key: string]: unknown;
+}
+
+/** The output schema that every tool declares. */
+const ENVELOPE_OUTPUT_SCHEMA = {
+  success: z.boolean().describe("Whether the step ran without a protocol error."),
+  step: z.string().describe("The protocol step that produced this reply."),
+  payload: z.record(z.string(), z.unknown()).describe("Step-specific fields."),
+  next_action: z.string().describe("The next action for the caller."),
+};
+
+type ToolReply =
+  | { content: { type: "text"; text: string }[]; structuredContent: Envelope }
+  | { content: { type: "text"; text: string }[]; isError: true };
+
+function envelope(
+  step: string,
+  payload: Record<string, unknown>,
+  nextAction: string,
+  success = true,
+): ToolReply {
+  const env: Envelope = { success, step, payload, next_action: nextAction };
+  return { content: [{ type: "text", text: JSON.stringify(env) }], structuredContent: env };
+}
+
+function errorReply(step: string, text: string): ToolReply {
+  return envelope(step, { error: text }, text, false);
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+// --- Runtime context --------------------------------------------------
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, "..");
+const WORKSPACE = process.env.JH_WORKSPACE || process.cwd();
+
+const PLAN_NAME = "PLAN.md";
+const CHANGELOG_DIR = "docs/changelogs";
+const CHANGELOG_PREFIX = "jh-";
+const MAX_COMMAND_OUTPUT_CHARS = 20000;
+
+/** The maximum time that one project command can run, in milliseconds. */
+const commandTimeout = (): number => {
+  const raw = Number(process.env.JH_COMMAND_TIMEOUT);
+  return Number.isFinite(raw) && raw > 0 ? raw : 300000;
+};
+
+// --- Target path resolution ------------------------------------------
+export function resolveTarget(raw: string | undefined, base?: string): string | null {
+  const b = base ?? WORKSPACE;
+  let p = (raw ?? "").trim();
+  if (!p || p === ".") return isDirectory(b) ? b : null;
+  if (p === "~") p = os.homedir();
+  else if (p.startsWith("~/")) p = path.join(os.homedir(), p.slice(2));
+  const abs = path.isAbsolute(p) ? path.normalize(p) : path.resolve(b, p);
+  return isDirectory(abs) ? abs : null;
+}
+
+function isDirectory(target: string): boolean {
+  try {
+    return fs.statSync(target).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Resolve a target path and return an error reply when it does not exist. */
+function targetOrError(step: string, raw: string | undefined): { target: string } | { reply: ToolReply } {
+  const target = resolveTarget(raw);
+  if (!target) {
+    const shown = raw && raw.trim() ? raw.trim() : ".";
+    return { reply: errorReply(step, `Error: path "${shown}" does not exist. Workspace root: ${WORKSPACE}`) };
+  }
+  return { target };
+}
+
+// --- Plan file model --------------------------------------------------
+export type FileAction = "create" | "edit" | "delete" | "move";
+
+export interface PlanFileOp {
+  action: FileAction;
+  path: string;
+  to?: string;
+}
+
+export interface PlanItem {
+  text: string;
+  checked: boolean;
+  line: number;
+}
+
+export interface PlanFeature {
+  title: string;
+  line: number;
+  files: PlanFileOp[];
+  items: PlanItem[];
+}
+
+export interface PlanVersion {
+  version: string;
+  line: number;
+  features: PlanFeature[];
+}
+
+export interface ParsedPlan {
+  versions: PlanVersion[];
+  errors: string[];
+}
+
+/** Read the semantic version of a heading, without the `v` prefix. */
+function headingVersion(text: string): string | null {
+  const match = /^v?(\d+\.\d+\.\d+)(?:[-+][0-9A-Za-z.-]+)?$/.exec(text.trim());
+  return match ? match[1] : null;
+}
+
+/** Normalize a version argument to the `major.minor.patch` form. */
+export function normalizeVersion(raw: string): string | null {
+  return headingVersion(raw);
+}
+
+/** Compare two semantic versions by their numeric parts. */
+export function compareSemver(a: string, b: string): number {
+  const pa = a.replace(/^v/, "").split(/[.+-]/).slice(0, 3).map(Number);
+  const pb = b.replace(/^v/, "").split(/[.+-]/).slice(0, 3).map(Number);
+  for (let i = 0; i < 3; i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+/** Parse one file entry such as `create \`src/a.ts\`` or `move a.ts -> b.ts`. */
+function parseFileOp(raw: string): PlanFileOp | null {
+  const match = /^(create|edit|delete|move)\s+(.+?)\s*$/i.exec(raw.trim());
+  if (!match) return null;
+  const action = match[1].toLowerCase() as FileAction;
+  const rest = match[2].replace(/`/g, "").trim();
+  const parts = rest.split(/\s*(?:->|=>|\u2192)\s*/);
+  const from = parts[0]?.trim();
+  const to = parts[1]?.trim();
+  if (!from) return null;
+  if (action === "move") {
+    if (!to) return null;
+    return { action, path: from, to };
+  }
+  return { action, path: from };
+}
+
+/**
+ * Parse the content of a plan file.
+ *
+ * A plan holds version headings (`## v0.1.0`), feature headings
+ * (`### Title`), an optional `Files:` block per feature, and checkbox
+ * items. The parser collects structural errors instead of guessing.
+ */
+export function parsePlan(content: string): ParsedPlan {
+  const versions: PlanVersion[] = [];
+  const errors: string[] = [];
+  const lines = content.split("\n");
+  let currentVersion: PlanVersion | null = null;
+  let currentFeature: PlanFeature | null = null;
+  let inFiles = false;
+  let inFence = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    const lineNo = i + 1;
+    if (/^```/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    if (!line) {
+      inFiles = false;
+      continue;
+    }
+
+    const versionHeading = /^##\s+(.+?)\s*$/.exec(line);
+    if (versionHeading) {
+      const raw = versionHeading[1].trim();
+      const version = headingVersion(raw);
+      if (!version) {
+        errors.push(`Line ${lineNo}: "${line}" is not a version heading. Use "# PLAN" and "## v0.1.0".`);
+        currentVersion = null;
+        currentFeature = null;
+        inFiles = false;
+        continue;
+      }
+      if (versions.some((entry) => entry.version === version)) {
+        errors.push(`Line ${lineNo}: version v${version} appears more than once.`);
+      }
+      currentVersion = { version, line: lineNo, features: [] };
+      versions.push(currentVersion);
+      currentFeature = null;
+      inFiles = false;
+      continue;
+    }
+
+    if (/^###\s+/.test(line) && !/^####/.test(line)) {
+      const title = line.replace(/^###\s+/, "").trim();
+      if (!currentVersion) {
+        errors.push(`Line ${lineNo}: feature "${title}" is outside a version section.`);
+        continue;
+      }
+      currentFeature = { title, line: lineNo, files: [], items: [] };
+      currentVersion.features.push(currentFeature);
+      inFiles = false;
+      continue;
+    }
+
+    if (/^\**files:\**$/i.test(line)) {
+      if (!currentFeature) {
+        errors.push(`Line ${lineNo}: a Files block needs a feature heading.`);
+        continue;
+      }
+      inFiles = true;
+      continue;
+    }
+
+    const checkbox = /^[-*]\s+\[([ xX])\]\s+(.+?)\s*$/.exec(line);
+    if (checkbox) {
+      if (!currentFeature) {
+        errors.push(`Line ${lineNo}: a checkbox item needs a feature heading.`);
+        continue;
+      }
+      currentFeature.items.push({
+        text: checkbox[2].trim(),
+        checked: checkbox[1].toLowerCase() === "x",
+        line: lineNo,
+      });
+      inFiles = false;
+      continue;
+    }
+
+    if (inFiles) {
+      const bullet = /^[-*]\s+(.+?)\s*$/.exec(line);
+      if (bullet) {
+        const op = parseFileOp(bullet[1]);
+        if (!op) {
+          errors.push(
+            `Line ${lineNo}: "${bullet[1]}" must start with create, edit, delete, or move.`,
+          );
+        } else {
+          currentFeature?.files.push(op);
+        }
+        continue;
+      }
+      inFiles = false;
+    }
+  }
+
+  return { versions, errors };
+}
+
+/** List every `*plan.md` file in the project root, case-insensitively. */
+export function findPlanFiles(root: string): string[] {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries
+    .filter((entry) => entry.isFile() && /plan\.md$/i.test(entry.name))
+    .map((entry) => entry.name)
+    .sort();
+}
+
+/** Read and parse the canonical plan file. */
+export function readPlan(root: string): {
+  file: string | null;
+  planFiles: string[];
+  content: string;
+  plan: ParsedPlan;
+} {
+  const planFiles = findPlanFiles(root);
+  const file = planFiles.includes(PLAN_NAME) ? PLAN_NAME : planFiles[0] ?? null;
+  if (!file) {
+    return { file: null, planFiles, content: "", plan: { versions: [], errors: [] } };
+  }
+  const content = fs.readFileSync(path.join(root, file), "utf-8");
+  return { file, planFiles, content, plan: parsePlan(content) };
+}
+
+/** Count the features, items, and checked items of one plan version. */
+export function versionStats(version: PlanVersion): {
+  version: string;
+  features: number;
+  items: number;
+  checked: number;
+  pending: number;
+  completed: boolean;
+} {
+  const items = version.features.reduce((sum, feature) => sum + feature.items.length, 0);
+  const checked = version.features.reduce(
+    (sum, feature) => sum + feature.items.filter((item) => item.checked).length,
+    0,
+  );
+  return {
+    version: version.version,
+    features: version.features.length,
+    items,
+    checked,
+    pending: items - checked,
+    completed: version.features.length > 0 && items > 0 && checked === items,
+  };
+}
+
+/** Return the versions that hold no pending item, in ascending order. */
+export function completedVersions(plan: ParsedPlan): PlanVersion[] {
+  return plan.versions.filter((version) => versionStats(version).completed);
+}
+
+function featureMatches(feature: PlanFeature, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  return feature.title.toLowerCase().includes(needle);
+}
+
+function exactFeatureMatches(version: PlanVersion, query: string): PlanFeature[] {
+  const needle = query.trim().toLowerCase();
+  return version.features.filter((feature) => feature.title.toLowerCase() === needle);
+}
+
+export interface ImplTarget {
+  version: string;
+  feature: PlanFeature;
+}
+
+/**
+ * Select the features that `/jh:impl` must implement.
+ *
+ * With no version, the lowest version that holds pending items is selected.
+ * With no feature, every pending feature of the selected versions is
+ * selected. An ambiguous feature name is an error, never a guess.
+ */
+export function selectImplTargets(
+  plan: ParsedPlan,
+  versionFilter?: string,
+  featureFilter?: string,
+): { targets: ImplTarget[]; errors: string[] } {
+  const errors: string[] = [];
+  if (plan.versions.length === 0) {
+    return { targets: [], errors: ["PLAN.md holds no version sections."] };
+  }
+
+  let versions = plan.versions;
+  if (versionFilter) {
+    const wanted = normalizeVersion(versionFilter);
+    if (!wanted) {
+      return { targets: [], errors: [`"${versionFilter}" is not a semantic version.`] };
+    }
+    versions = plan.versions.filter((version) => version.version === wanted);
+    if (versions.length === 0) {
+      return { targets: [], errors: [`PLAN.md holds no section for v${wanted}.`] };
+    }
+  } else {
+    const pending = plan.versions
+      .filter((version) => versionStats(version).pending > 0)
+      .sort((a, b) => compareSemver(a.version, b.version));
+    versions = pending.slice(0, 1);
+  }
+
+  if (featureFilter) {
+    const matches: ImplTarget[] = [];
+    for (const version of versions) {
+      for (const feature of featureMatchesFor(version, featureFilter)) {
+        matches.push({ version: version.version, feature });
+      }
+    }
+    if (matches.length === 0) {
+      errors.push(`No feature matches "${featureFilter}" in the selected version.`);
+      return { targets: [], errors };
+    }
+    if (matches.length > 1) {
+      errors.push(
+        `Feature "${featureFilter}" is ambiguous: ${matches
+          .map((entry) => `${entry.feature.title} (v${entry.version})`)
+          .join(", ")}.`,
+      );
+      return { targets: [], errors };
+    }
+    const target = matches[0];
+    if (target.feature.items.every((item) => item.checked)) {
+      return { targets: [], errors };
+    }
+    return { targets: [target], errors };
+  }
+
+  return {
+    targets: versions.flatMap((version) =>
+      version.features
+        .filter((feature) => feature.items.some((item) => !item.checked))
+        .map((feature) => ({ version: version.version, feature })),
+    ),
+    errors,
+  };
+}
+
+function featureMatchesFor(version: PlanVersion, query: string): PlanFeature[] {
+  const exact = exactFeatureMatches(version, query);
+  return exact.length > 0 ? exact : version.features.filter((feature) => featureMatches(feature, query));
+}
+
+/**
+ * Mark checkbox items of one feature as done.
+ *
+ * A feature name that matches no feature is an error. A feature name that
+ * matches more than one feature is an error. The `items` list holds text
+ * fragments; when it is absent, every unchecked item of the feature is
+ * marked.
+ */
+export function markFeatureComplete(
+  root: string,
+  versionFilter: string,
+  featureFilter: string,
+  items?: string[],
+): {
+  version: string;
+  feature: string;
+  marked: string[];
+  remaining: number;
+} {
+  const wanted = normalizeVersion(versionFilter);
+  if (!wanted) throw new Error(`"${versionFilter}" is not a semantic version.`);
+  const planPath = path.join(root, PLAN_NAME);
+  if (!fs.existsSync(planPath)) throw new Error(`No ${PLAN_NAME} in ${root}.`);
+  const content = fs.readFileSync(planPath, "utf-8");
+  const parsed = parsePlan(content);
+  if (parsed.errors.length > 0) throw new Error(`PLAN.md has errors: ${parsed.errors[0]}`);
+  const version = parsed.versions.find((entry) => entry.version === wanted);
+  if (!version) throw new Error(`PLAN.md holds no section for v${wanted}.`);
+  const matches = featureMatchesFor(version, featureFilter);
+  if (matches.length === 0) throw new Error(`No feature matches "${featureFilter}" in v${wanted}.`);
+  if (matches.length > 1) {
+    throw new Error(
+      `Feature "${featureFilter}" is ambiguous: ${matches.map((entry) => entry.title).join(", ")}.`,
+    );
+  }
+  const feature = matches[0];
+  const targets = feature.items.filter((item) => {
+    if (item.checked) return false;
+    if (!items || items.length === 0) return true;
+    return items.some((fragment) => item.text.toLowerCase().includes(fragment.toLowerCase()));
+  });
+  if (targets.length === 0) {
+    const pending = feature.items.filter((item) => !item.checked).length;
+    if (pending > 0 && items && items.length > 0) {
+      throw new Error(
+        `No pending item in "${feature.title}" matches: ${items.join(", ")}.`,
+      );
+    }
+    return { version: wanted, feature: feature.title, marked: [], remaining: pending };
+  }
+
+  const lines = content.split("\n");
+  for (const item of targets) {
+    const index = item.line - 1;
+    const line = lines[index];
+    const match = /^(\s*[-*]\s+\[) ([ xX])(\].*)$/.exec(line);
+    if (match) lines[index] = `${match[1]}x${match[3]}`;
+    else lines[index] = line.replace("[ ]", "[x]");
+  }
+  fs.writeFileSync(planPath, lines.join("\n"), "utf-8");
+
+  const updated = parsePlan(lines.join("\n"));
+  const updatedVersion = updated.versions.find((entry) => entry.version === wanted);
+  const updatedFeature = updatedVersion?.features.find((entry) => entry.title === feature.title);
+  return {
+    version: wanted,
+    feature: feature.title,
+    marked: targets.map((item) => item.text),
+    remaining: updatedFeature?.items.filter((item) => !item.checked).length ?? 0,
+  };
+}
+
+// --- Changelog writing ------------------------------------------------
+function changelogPath(root: string, version: string): string {
+  return path.join(root, CHANGELOG_DIR, `${CHANGELOG_PREFIX}${version}.md`);
+}
+
+/** Generate changelog text from the checked plan features of one version. */
+export function generateChangelog(
+  version: string,
+  features: PlanFeature[],
+  date: string = new Date().toISOString().slice(0, 10),
+): string {
+  const sections: Array<{ heading: string; features: PlanFeature[] }> = [
+    { heading: "New Features", features: [] },
+    { heading: "Correctness", features: [] },
+    { heading: "Consistency", features: [] },
+  ];
+  for (const feature of features) {
+    if (/^(fix|bug|correct)/i.test(feature.title)) sections[1].features.push(feature);
+    else if (/^(doc|readme|changelog|refactor|consisten)/i.test(feature.title)) {
+      sections[2].features.push(feature);
+    } else sections[0].features.push(feature);
+  }
+  const total = features.reduce((sum, feature) => sum + feature.items.length, 0);
+  const out: string[] = [
+    `### jh ${version}`,
+    "",
+    `Date: _${date}_`,
+    "",
+    `Implemented ${features.length} planned feature(s) and ${total} item(s).`,
+    "",
+  ];
+  for (const section of sections) {
+    if (section.features.length === 0) continue;
+    out.push(`## ${section.heading}`, "");
+    for (const feature of section.features) {
+      out.push(`### ${feature.title}`, "");
+      for (const item of feature.items) out.push(`- ${item.text}`);
+      out.push("");
+    }
+  }
+  return `${out.join("\n").trimEnd()}\n`;
+}
+
+/** Rewrite the changelog index from every versioned changelog file. */
+export function writeChangelogIndex(root: string): void {
+  const dir = path.join(root, CHANGELOG_DIR);
+  fs.mkdirSync(dir, { recursive: true });
+  const versions = fs
+    .readdirSync(dir)
+    .map((name) => /^jh-(\d+\.\d+\.\d+)\.md$/.exec(name)?.[1])
+    .filter((version): version is string => Boolean(version))
+    .sort((a, b) => compareSemver(b, a));
+
+  const indexPath = path.join(dir, "index.md");
+  let preamble = "# jh Changelogs\n\n<!-- CHANGELOG_LIST -->";
+  if (fs.existsSync(indexPath)) {
+    const lines = fs.readFileSync(indexPath, "utf-8").split("\n");
+    const firstEntry = lines.findIndex((line) => /^\s*-\s+\[/.test(line));
+    const end = firstEntry >= 0 ? firstEntry : lines.length;
+    const existing = lines.slice(0, end).join("\n").trimEnd();
+    if (existing.trim()) preamble = existing;
+  }
+  const entries = versions.map((version) => `- [${version}](${CHANGELOG_PREFIX}${version}.md)`);
+  fs.writeFileSync(indexPath, `${preamble}\n\n${entries.join("\n")}\n`.trimEnd() + "\n", "utf-8");
+}
+
+/** Remove one version section from plan content. */
+export function removeVersionSection(content: string, version: string): string {
+  const lines = content.split("\n");
+  const start = lines.findIndex((line) => {
+    const match = /^##\s+(.+?)\s*$/.exec(line.trim());
+    return match ? headingVersion(match[1]) === version : false;
+  });
+  if (start === -1) return content;
+  let end = start + 1;
+  while (end < lines.length && !/^##\s+/.test(lines[end])) end++;
+  const before = lines.slice(0, start);
+  while (before.length > 0 && before[before.length - 1].trim() === "") before.pop();
+  const after = lines.slice(end);
+  const out = after.length > 0 ? [...before, "", ...after] : before;
+  const text = out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
+  return `${text}\n`;
+}
+
+export interface ClearResult {
+  written: string[];
+  kept: string[];
+  removed: string[];
+  remaining_versions: string[];
+  dry_run: boolean;
+}
+
+/**
+ * Write the changelog of a completed version and remove that version from
+ * PLAN.md.
+ *
+ * The action refuses to touch a version that holds an unchecked item. A
+ * changelog that already exists is kept unchanged.
+ */
+export function clearVersions(
+  root: string,
+  versionFilter?: string,
+  dryRun = false,
+): ClearResult {
+  const planPath = path.join(root, PLAN_NAME);
+  if (!fs.existsSync(planPath)) throw new Error(`No ${PLAN_NAME} in ${root}.`);
+  let content = fs.readFileSync(planPath, "utf-8");
+  const parsed = parsePlan(content);
+  if (parsed.errors.length > 0) {
+    throw new Error(`PLAN.md has errors. Fix them before /jh:clear: ${parsed.errors.join(" ")}`);
+  }
+
+  let candidates: PlanVersion[];
+  if (versionFilter) {
+    const wanted = normalizeVersion(versionFilter);
+    if (!wanted) throw new Error(`"${versionFilter}" is not a semantic version.`);
+    const version = parsed.versions.find((entry) => entry.version === wanted);
+    if (!version) throw new Error(`PLAN.md holds no section for v${wanted}.`);
+    candidates = [version];
+  } else {
+    candidates = completedVersions(parsed).sort((a, b) => compareSemver(a.version, b.version));
+    if (candidates.length === 0) {
+      throw new Error(
+        "No version is fully implemented. /jh:clear does nothing until all items of a version are checked.",
+      );
+    }
+  }
+
+  for (const version of candidates) {
+    const stats = versionStats(version);
+    if (version.features.length === 0) throw new Error(`Version v${version.version} holds no feature.`);
+    if (!stats.completed) {
+      throw new Error(
+        `Version v${version.version} still has ${stats.pending} unchecked item(s). ` +
+          "/jh:clear does not remove an unfinished version.",
+      );
+    }
+  }
+
+  const written: string[] = [];
+  const kept: string[] = [];
+  const removed: string[] = [];
+  for (const version of candidates) {
+    const file = changelogPath(root, version.version);
+    if (fs.existsSync(file)) {
+      kept.push(path.relative(root, file));
+    } else {
+      written.push(path.relative(root, file));
+      if (!dryRun) {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, generateChangelog(version.version, version.features), "utf-8");
+      }
+    }
+    removed.push(version.version);
+    if (!dryRun) content = removeVersionSection(content, version.version);
+  }
+
+  if (!dryRun) {
+    fs.writeFileSync(planPath, content, "utf-8");
+    writeChangelogIndex(root);
+  }
+
+  const remaining = dryRun
+    ? parsed.versions.filter((entry) => !removed.includes(entry.version))
+    : parsePlan(content).versions;
+  return {
+    written,
+    kept,
+    removed,
+    remaining_versions: remaining.map((entry) => entry.version),
+    dry_run: dryRun,
+  };
+}
+
+// --- Plan audit -------------------------------------------------------
+export interface PlanAudit {
+  plan_file: string | null;
+  plan_files: string[];
+  versions: number;
+  features: number;
+  items: number;
+  checked_items: number;
+  pending_items: number;
+  completed_versions: string[];
+  pending_versions: string[];
+  issues: string[];
+  warnings: string[];
+}
+
+/** Check one project plan for structure, freshness, and changelog coverage. */
+export function auditPlan(root: string): PlanAudit {
+  const { file, planFiles, plan } = readPlan(root);
+  const issues: string[] = [];
+  const warnings: string[] = [];
+  const allFeatures = plan.versions.flatMap((version) => version.features);
+  const items = allFeatures.reduce((sum, feature) => sum + feature.items.length, 0);
+  const checked = allFeatures.reduce(
+    (sum, feature) => sum + feature.items.filter((item) => item.checked).length,
+    0,
+  );
+  const completed = completedVersions(plan);
+  const completedNames = completed.map((version) => version.version);
+
+  if (planFiles.length === 0) {
+    issues.push(`No ${PLAN_NAME} found in ${root}. Run /jh:plan first.`);
+  } else if (planFiles.length > 1) {
+    issues.push(
+      `Found ${planFiles.length} plan files: ${planFiles.join(", ")}. Keep no more than one *plan.md.`,
+    );
+  }
+  if (file && plan.versions.length === 0) issues.push("PLAN.md holds no version section.");
+  issues.push(...plan.errors);
+
+  for (const version of plan.versions) {
+    const seen = new Set<string>();
+    for (const feature of version.features) {
+      const title = feature.title.toLowerCase();
+      if (seen.has(title)) warnings.push(`Version v${version.version} repeats feature "${feature.title}".`);
+      seen.add(title);
+      if (feature.files.length === 0) {
+        warnings.push(`Feature "${feature.title}" lists no file to create, edit, delete, or move.`);
+      }
+      if (feature.items.length === 0) {
+        warnings.push(`Feature "${feature.title}" holds no checkbox item.`);
+      }
+      if (feature.items.length > 0 && feature.items.every((item) => !item.checked)) {
+        // Planned work. Not a warning.
+      }
+    }
+  }
+
+  for (const version of completed) {
+    const filePath = changelogPath(root, version.version);
+    if (!fs.existsSync(filePath)) {
+      warnings.push(
+        `Version v${version.version} is implemented but has no changelog. Run /jh:clear.`,
+      );
+      continue;
+    }
+    const indexPath = path.join(root, CHANGELOG_DIR, "index.md");
+    if (fs.existsSync(indexPath)) {
+      const index = fs.readFileSync(indexPath, "utf-8");
+      if (!index.includes(`${CHANGELOG_PREFIX}${version.version}.md`)) {
+        warnings.push(`docs/changelogs/index.md does not link v${version.version}. Run /jh:clear.`);
+      }
+    }
+  }
+
+  const packageVersion = readPackageVersion(root);
+  if (packageVersion) {
+    const latest = [...plan.versions].sort((a, b) => compareSemver(a.version, b.version)).pop();
+    if (latest && compareSemver(packageVersion, latest.version) > 0) {
+      warnings.push(
+        `package.json version ${packageVersion} is ahead of the latest planned version v${latest.version}. Update PLAN.md.`,
+      );
+    }
+  }
+
+  return {
+    plan_file: file,
+    plan_files: planFiles,
+    versions: plan.versions.length,
+    features: allFeatures.length,
+    items,
+    checked_items: checked,
+    pending_items: items - checked,
+    completed_versions: completedNames,
+    pending_versions: plan.versions
+      .filter((version) => !completedNames.includes(version.version))
+      .map((version) => version.version),
+    issues,
+    warnings,
+  };
+}
+
+function readPackageVersion(root: string): string | null {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf-8"));
+    return typeof pkg.version === "string" ? pkg.version : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Suggest the next version that a new plan must cover. */
+export function suggestVersionRange(root: string): {
+  current_version: string;
+  suggested_range: string;
+  basis: string;
+} {
+  const current = readPackageVersion(root) ?? "0.1.0";
+  const released = fs.existsSync(changelogPath(root, current));
+  const parts = current.split(".").map(Number);
+  const suggested = released
+    ? `${parts[0]}.${parts[1] + 1}.0`
+    : current;
+  return {
+    current_version: current,
+    suggested_range: `v${suggested}`,
+    basis: released
+      ? `Version ${current} already has a changelog, so the next minor version is next.`
+      : `Version ${current} has no changelog yet, so the current version is the target.`,
+  };
+}
+
+/** Validate and normalize a version range such as `v0.2.0..v0.3.0`. */
+export function parseVersionRange(raw: string): string | null {
+  const text = raw.trim().replace(/\s+/g, "");
+  if (!text) return null;
+  const parts = text.split(/\.{2,}/);
+  if (parts.length > 2) return null;
+  const start = normalizeVersion(parts[0]);
+  if (!start) return null;
+  if (parts.length === 1) return `v${start}`;
+  const end = normalizeVersion(parts[1]);
+  if (!end) return null;
+  if (compareSemver(start, end) > 0) return null;
+  return start === end ? `v${start}` : `v${start}..v${end}`;
+}
+
+// --- Tooling Ladder ---------------------------------------------------
+export type ProjectStep = "format" | "lint" | "test" | "build";
+
+interface ManifestInfo {
+  manifest: string;
+  type: string;
+  test?: string[];
+  format?: string[];
+  lint?: string[];
+  build?: string[];
+}
+
+const MANIFEST_PRIORITY: ManifestInfo[] = [
+  {
+    manifest: "pyproject.toml",
+    type: "python",
+    test: ["uv", "run", "pytest"],
+    format: ["uv", "run", "ruff", "format"],
+    lint: ["uv", "run", "ruff", "check"],
+  },
+  {
+    manifest: "Cargo.toml",
+    type: "rust",
+    test: ["cargo", "test"],
+    format: ["cargo", "fmt"],
+    lint: ["cargo", "clippy"],
+    build: ["cargo", "build"],
+  },
+  {
+    manifest: "go.mod",
+    type: "go",
+    test: ["go", "test", "./..."],
+    format: ["gofmt", "-l", "."],
+    lint: ["go", "vet", "./..."],
+    build: ["go", "build", "./..."],
+  },
+  {
+    manifest: "package.json",
+    type: "node",
+    test: ["pnpm", "test"],
+    format: ["pnpm", "run", "format"],
+    lint: ["pnpm", "run", "lint"],
+    build: ["pnpm", "run", "build"],
+  },
+  { manifest: "Makefile", type: "makefile", test: ["make", "test"], build: ["make", "build"] },
+  { manifest: "CMakeLists.txt", type: "cmake", test: ["ctest"], build: ["cmake", "--build", "."] },
+];
+
+function detectManifest(root: string): ManifestInfo | null {
+  for (const entry of MANIFEST_PRIORITY) {
+    if (fs.existsSync(path.join(root, entry.manifest))) return entry;
+  }
+  return null;
+}
+
+/** List the targets that a Makefile declares. */
+export function listMakeTargets(root: string): string[] {
+  const targets = new Set<string>();
+  const makefile = path.join(root, "Makefile");
+  if (!fs.existsSync(makefile)) return [];
+  const lines = fs.readFileSync(makefile, "utf-8").split("\n");
+  let continuation = "";
+  for (const line of lines) {
+    if (line.startsWith("\t")) continue;
+    const combined = continuation + line.trimEnd();
+    if (combined.endsWith("\\")) {
+      continuation = combined.slice(0, -1);
+      continue;
+    }
+    continuation = "";
+    const trimmed = combined.trim();
+    if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith(".")) continue;
+    if (/[:+?]=/.test(trimmed)) continue;
+    const match = trimmed.match(/^([A-Za-z0-9_][A-Za-z0-9_.%/-]*)\s*:/);
+    if (match) targets.add(match[1]);
+  }
+  return [...targets].sort();
+}
+
+function declaresMiseTask(root: string, kind: ProjectStep): boolean {
+  const file = path.join(root, "mise.toml");
+  if (!fs.existsSync(file)) return false;
+  const text = fs.readFileSync(file, "utf-8");
+  return new RegExp(`^\\s*${kind}\\s*=`, "m").test(text) ||
+    new RegExp(`^\\s*\\[tasks\\.${kind}\\]`, "m").test(text);
+}
+
+function declaresJustRecipe(root: string, kind: ProjectStep): boolean {
+  const file = path.join(root, "justfile");
+  if (!fs.existsSync(file)) return false;
+  return new RegExp(`^${kind}(\\s+\\S+)*\\s*:`, "m").test(fs.readFileSync(file, "utf-8"));
+}
+
+function declaresTaskfileTask(root: string, kind: ProjectStep): boolean {
+  const file = path.join(root, "Taskfile.yml");
+  if (!fs.existsSync(file)) return false;
+  const text = fs.readFileSync(file, "utf-8");
+  if (!/^tasks\s*:/m.test(text)) return false;
+  return new RegExp(`^\\s+${kind}\\s*:(\\s|$)`, "m").test(text);
+}
+
+function listPackageScripts(root: string): Record<string, string> {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf-8"));
+    return (pkg.scripts ?? {}) as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Resolve the command for one step.
+ *
+ * A task runner wins only when its file declares the step. A manifest
+ * command comes next, and a package script is the final fallback.
+ */
+export function resolveCommand(root: string, kind: ProjectStep): string[] | null {
+  if (listMakeTargets(root).includes(kind)) return ["make", kind];
+  if (declaresMiseTask(root, kind)) return ["mise", "run", kind];
+  if (declaresJustRecipe(root, kind)) return ["just", kind];
+  if (declaresTaskfileTask(root, kind)) return ["task", kind];
+
+  const manifest = detectManifest(root);
+  const command = manifest?.[kind];
+  const scripts = listPackageScripts(root);
+  if (command && command.length > 0 && manifest?.type !== "makefile") {
+    // A package.json manifest names a command only when the script exists.
+    if (manifest?.type !== "node" || scripts[kind]) return command;
+  }
+  if (scripts[kind]) return ["pnpm", "run", kind];
+  return null;
+}
+
+export interface CommandResult {
+  code: number;
+  output: string;
+  truncated: boolean;
+}
+
+function truncateOutput(text: string): { output: string; truncated: boolean } {
+  if (text.length <= MAX_COMMAND_OUTPUT_CHARS) return { output: text || "(no output)", truncated: false };
+  return { output: text.slice(0, MAX_COMMAND_OUTPUT_CHARS), truncated: true };
+}
+
+function runCommand(command: string[], cwd: string): CommandResult {
+  try {
+    const stdout = execFileSync(command[0], command.slice(1), {
+      cwd,
+      encoding: "utf-8",
+      timeout: commandTimeout(),
+      env: { ...process.env, NO_COLOR: "1" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const truncated = truncateOutput(stdout);
+    return { code: 0, ...truncated };
+  } catch (error: any) {
+    const text = `${error?.stdout ?? ""}${error?.stderr ?? ""}`.trim() || messageOf(error);
+    const truncated = truncateOutput(text);
+    return {
+      code: typeof error?.status === "number" ? error.status : 1,
+      ...truncated,
+    };
+  }
+}
+
+export type GateStep = {
+  status: "passed" | "failed" | "skipped" | "skipped_after_failure" | "dry_run";
+  command?: string;
+  exitCode?: number;
+  output?: string;
+  truncated?: boolean;
+};
+
+/** Run format, lint, test, and build with the Tooling Ladder. */
+export function runQualityGate(root: string, dryRun = false): {
+  steps: Record<string, GateStep>;
+  failures: number;
+} {
+  const steps: Record<string, GateStep> = {};
+  let failures = 0;
+  let failedEarlier = false;
+  for (const step of ["format", "lint", "test", "build"] as ProjectStep[]) {
+    const command = resolveCommand(root, step);
+    if (!command) {
+      steps[step] = { status: "skipped" };
+      continue;
+    }
+    if (dryRun) {
+      steps[step] = { status: "dry_run", command: command.join(" ") };
+      continue;
+    }
+    if (failedEarlier) {
+      steps[step] = { status: "skipped_after_failure", command: command.join(" ") };
+      continue;
+    }
+    const result = runCommand(command, root);
+    if (result.code === 0) {
+      steps[step] = {
+        status: "passed",
+        command: command.join(" "),
+        exitCode: 0,
+        output: result.output,
+        truncated: result.truncated,
+      };
+    } else {
+      failures++;
+      failedEarlier = true;
+      steps[step] = {
+        status: "failed",
+        command: command.join(" "),
+        exitCode: result.code,
+        output: result.output,
+        truncated: result.truncated,
+      };
+    }
+  }
+  return { steps, failures };
+}
+
+// --- MCP server --------------------------------------------------------
+const server = new McpServer({
+  name: "jh",
+  version: "0.1.0",
+});
+
+/** Return the SKILL.md file so a host can load the bare skill. */
+server.registerPrompt(
+  "jh",
+  { description: "Return the jh SKILL.md content for the active workspace." },
+  async () => {
+    try {
+      const skill = fs.readFileSync(path.resolve(ROOT, "SKILL.md"), "utf-8");
+      return {
+        messages: [
+          {
+            role: "user",
+            content: {
+              type: "text",
+              text: `Active workspace root: ${WORKSPACE}\n\nFollow this skill:\n\n${skill}`,
+            },
+          },
+        ],
+      };
+    } catch (error) {
+      return {
+        messages: [
+          {
+            role: "user",
+            content: { type: "text", text: `Cannot load SKILL.md: ${messageOf(error)}` },
+          },
+        ],
+      };
+    }
+  },
+);
+
+const PATH_ARG = z
+  .string()
+  .optional()
+  .default(".")
+  .describe("Workspace-relative or absolute project path; default is the workspace root.");
+
+// Tool: /jh:plan
+server.registerTool(
+  "plan",
+  {
+    description:
+      "Inspect PLAN.md, report version progress, and suggest a version range when no plan exists. " +
+      "Enforces one *plan.md per project.",
+    inputSchema: {
+      path: PATH_ARG,
+      versionRange: z
+        .string()
+        .optional()
+        .describe("Version range to plan, such as v0.2.0 or v0.2.0..v0.3.0."),
+    },
+    outputSchema: ENVELOPE_OUTPUT_SCHEMA,
+  },
+  async (args) => {
+    try {
+      const resolved = targetOrError("/jh:plan", args?.path);
+      if ("reply" in resolved) return resolved.reply;
+      const { target } = resolved;
+      const planFiles = findPlanFiles(target);
+      if (planFiles.length > 1) {
+        return errorReply(
+          "/jh:plan",
+          `Found ${planFiles.length} plan files: ${planFiles.join(", ")}. ` +
+            "Keep no more than one *plan.md. Merge them into PLAN.md first.",
+        );
+      }
+      const requested = args?.versionRange ? parseVersionRange(args.versionRange) : null;
+      if (args?.versionRange && !requested) {
+        return errorReply(
+          "/jh:plan",
+          `"${args.versionRange}" is not a version range. Use v0.2.0 or v0.2.0..v0.3.0.`,
+        );
+      }
+
+      if (planFiles.length === 1) {
+        const audit = auditPlan(target);
+        const { plan } = readPlan(target);
+        const stats = plan.versions.map(versionStats);
+        const next = selectImplTargets(plan).targets;
+        const nextVersion = next[0]?.version ?? null;
+        const payload = {
+          plan_file: audit.plan_file,
+          versions: stats,
+          completed_versions: audit.completed_versions,
+          pending_versions: audit.pending_versions,
+          pending_items: audit.pending_items,
+          next_version: nextVersion,
+          issues: audit.issues,
+          warnings: audit.warnings,
+        };
+        return envelope(
+          "/jh:plan",
+          payload,
+          audit.issues.length > 0
+            ? "Fix the plan issues, then run /jh:plan again."
+            : audit.pending_items > 0
+              ? "Run /jh:impl to implement the pending items."
+              : "Run /jh:check, then run /jh:clear for each completed version.",
+        );
+      }
+
+      const suggestion = suggestVersionRange(target);
+      if (requested) {
+        return envelope(
+          "/jh:plan",
+          { plan_file: null, version_range: requested, suggested_range: suggestion.suggested_range },
+          `Write PLAN.md with one version section per release in ${requested}. ` +
+            "Group related features and spread them evenly.",
+        );
+      }
+      return envelope(
+        "/jh:plan",
+        {
+          plan_file: null,
+          suggested_range: suggestion.suggested_range,
+          current_version: suggestion.current_version,
+          basis: suggestion.basis,
+          requires_confirmation: true,
+        },
+        `Ask the user to approve ${suggestion.suggested_range}. Then write PLAN.md.`,
+      );
+    } catch (error) {
+      return errorReply("/jh:plan", messageOf(error));
+    }
+  },
+);
+
+// Tool: /jh:impl
+server.registerTool(
+  "impl",
+  {
+    description:
+      "Select and return the pending plan features that an implementation must change, " +
+      "or mark one feature complete after the code change.",
+    inputSchema: {
+      path: PATH_ARG,
+      version: z.string().optional().describe("Version to implement, such as v0.2.0."),
+      feature: z.string().optional().describe("Feature title, or a unique part of one."),
+      complete: z
+        .boolean()
+        .optional()
+        .default(false)
+        .describe("Mark the selected feature complete after the change."),
+      items: z
+        .array(z.string())
+        .optional()
+        .describe("Item text fragments to mark complete. Default is every pending item."),
+    },
+    outputSchema: ENVELOPE_OUTPUT_SCHEMA,
+  },
+  async (args) => {
+    try {
+      const resolved = targetOrError("/jh:impl", args?.path);
+      if ("reply" in resolved) return resolved.reply;
+      const { target } = resolved;
+      const { file, plan, planFiles } = readPlan(target);
+      if (!file) return errorReply("/jh:impl", `No ${PLAN_NAME} found. Run /jh:plan first.`);
+      if (planFiles.length > 1) {
+        return errorReply(
+          "/jh:impl",
+          `Found ${planFiles.length} plan files: ${planFiles.join(", ")}. Keep no more than one *plan.md.`,
+        );
+      }
+      if (plan.errors.length > 0) {
+        return errorReply("/jh:impl", `PLAN.md has errors: ${plan.errors[0]}`);
+      }
+
+      if (args?.complete) {
+        if (!args.version || !args.feature) {
+          return errorReply(
+            "/jh:impl",
+            "The complete action needs both version and feature.",
+          );
+        }
+        const result = markFeatureComplete(
+          target,
+          args.version,
+          args.feature,
+          args.items,
+        );
+        return envelope(
+          "/jh:impl",
+          result,
+          result.remaining === 0
+            ? "Feature complete. Run /jh:check."
+            : `Run /jh:impl with complete again after ${result.remaining} more item(s).`,
+        );
+      }
+
+      const selection = selectImplTargets(plan, args?.version, args?.feature);
+      if (selection.errors.length > 0) {
+        return errorReply("/jh:impl", selection.errors.join(" "));
+      }
+      if (selection.targets.length === 0) {
+        return envelope(
+          "/jh:impl",
+          { pending_features: 0 },
+          "The selected scope has no pending item. Run /jh:check.",
+        );
+      }
+
+      // An `items` filter narrows the pending work. The same fragments mark
+      // the items complete, so selection and completion use one vocabulary.
+      const filters = (args?.items ?? []).map((item) => item.trim()).filter(Boolean);
+      const narrowed = selection.targets
+        .map(({ version, feature }) => ({
+          version,
+          feature,
+          pending: feature.items.filter(
+            (item) =>
+              !item.checked &&
+              (filters.length === 0 ||
+                filters.some((fragment) => item.text.toLowerCase().includes(fragment.toLowerCase()))),
+          ),
+        }))
+        .filter((entry) => entry.pending.length > 0);
+      if (narrowed.length === 0) {
+        return errorReply(
+          "/jh:impl",
+          `No pending item matches: ${filters.join(", ")}.`,
+        );
+      }
+      const payload = {
+        version: narrowed[0].version,
+        features: narrowed.map(({ feature, pending }) => ({
+          title: feature.title,
+          files: feature.files.map((op) =>
+            op.to ? `${op.action} ${op.path} -> ${op.to}` : `${op.action} ${op.path}`,
+          ),
+          pending_items: pending.map((item) => item.text),
+          checked_items: feature.items.filter((item) => item.checked).length,
+        })),
+        rules: [
+          "Change only the listed files and the listed items.",
+          "Do not start a feature that PLAN.md does not list.",
+          "Mark each finished feature complete with the same tool and complete=true.",
+        ],
+      };
+      return envelope(
+        "/jh:impl",
+        payload,
+        "Implement the listed items, then run /jh:check. Mark each feature complete as it finishes.",
+      );
+    } catch (error) {
+      return errorReply("/jh:impl", messageOf(error));
+    }
+  },
+);
+
+// Tool: /jh:check
+server.registerTool(
+  "check",
+  {
+    description:
+      "Check the plan for stale or missing entries, then run format, lint, test, and build " +
+      "with the Tooling Ladder.",
+    inputSchema: {
+      path: PATH_ARG,
+      runChecks: z
+        .boolean()
+        .optional()
+        .default(true)
+        .describe("Run the project quality gate. Set false to audit the plan only."),
+      dryRun: z
+        .boolean()
+        .optional()
+        .default(false)
+        .describe("Report the commands without running them."),
+    },
+    outputSchema: ENVELOPE_OUTPUT_SCHEMA,
+  },
+  async (args) => {
+    try {
+      const resolved = targetOrError("/jh:check", args?.path);
+      if ("reply" in resolved) return resolved.reply;
+      const { target } = resolved;
+      const audit = auditPlan(target);
+      const runChecks = args?.runChecks !== false;
+      const dryRun = args?.dryRun === true;
+      const gate = runChecks
+        ? runQualityGate(target, dryRun)
+        : { steps: {}, failures: 0 };
+      const passed = audit.issues.length === 0 && gate.failures === 0;
+      return envelope(
+        "/jh:check",
+        {
+          plan: audit,
+          checks: gate.steps,
+          check_failures: gate.failures,
+          dry_run: dryRun,
+          passed,
+        },
+        passed
+          ? "Plan and project checks pass. Run /jh:clear for each completed version."
+          : "Fix every issue and failed check, then run /jh:check again.",
+        passed,
+      );
+    } catch (error) {
+      return errorReply("/jh:check", messageOf(error));
+    }
+  },
+);
+
+// Tool: /jh:clear
+server.registerTool(
+  "clear",
+  {
+    description:
+      "Write the changelog of a fully implemented version and remove it from PLAN.md. " +
+      "Refuses any version with an unchecked item.",
+    inputSchema: {
+      path: PATH_ARG,
+      version: z
+        .string()
+        .optional()
+        .describe("Version to clear, such as v0.1.0. Default is every completed version."),
+      dryRun: z
+        .boolean()
+        .optional()
+        .default(false)
+        .describe("Report the changelog and removal without writing files."),
+    },
+    outputSchema: ENVELOPE_OUTPUT_SCHEMA,
+  },
+  async (args) => {
+    try {
+      const resolved = targetOrError("/jh:clear", args?.path);
+      if ("reply" in resolved) return resolved.reply;
+      const result = clearVersions(resolved.target, args?.version, args?.dryRun === true);
+      return envelope(
+        "/jh:clear",
+        { ...result },
+        result.dry_run
+          ? "Dry run complete. Run /jh:clear without dryRun to write the files."
+          : "Changelog written and implemented version removed. Run /jh:check.",
+      );
+    } catch (error) {
+      return errorReply("/jh:clear", messageOf(error));
+    }
+  },
+);
+
+// --- Start transport (only when run directly, not when imported) ------
+const isMainModule =
+  process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+if (isMainModule) {
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+}

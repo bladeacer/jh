@@ -1,0 +1,115 @@
+# AGENTS.md
+
+This file gives agents the rules for work in the jh repository. Use it with
+`SKILL.md`, the protocol specification, and `README.md`, the user-facing
+documentation.
+
+When sources conflict, use `SKILL.md` for protocol mechanics. Use `README.md`
+for user-facing claims.
+
+## Project Overview
+
+jh is a planning skill for AI coding agents. It keeps one versioned `PLAN.md`
+per project, records the files that each feature changes, and tracks each
+change as a checkbox. It implements planned work, checks the code, and clears
+a completed version into a changelog.
+
+The main deliverables are one protocol specification (`SKILL.md`) and one MCP
+server (`src/index.ts`). The server holds the complete implementation in one
+file. `dist/index.js` is the tracked bundle.
+
+## Documentation Style
+
+Write documentation with the vendored `skills/simple-english/SKILL.md` rules.
+Use Simplified Technical English and British English.
+
+### Language Rules
+
+- Use short sentences and active voice.
+- Use one term for one concept through a document.
+- Use `must` for a requirement. Do not use `should` for an optional rule.
+- Put a condition before its command.
+- Use clear subjects. Replace an unclear `it` or `this` with a named object.
+- Use British spellings, such as `behaviour`, `licence`, and `normalised`.
+- Keep code, identifiers, commands, paths, and quoted errors unchanged.
+- Use ASCII characters in prose, apart from the project name. Do not use
+  emojis or em-dashes.
+- Limit text lines to 100 characters. Limit code-block lines to 120 characters.
+
+## Canonical Commands
+
+Use Makefile targets and package scripts. Do not compose a raw command when a
+project command exists.
+
+```bash
+make build          # Bundle src/index.ts -> dist/index.js.
+make typecheck      # Check the TypeScript types.
+make lint           # Alias for: make typecheck.
+make test           # Run unit and MCP integration tests.
+make test_unit      # Run plan parser, impl, clear, and tooling tests.
+make test_mcp       # Build, then run the MCP integration test.
+make tag            # Create and push the release tag.
+make clean          # Remove dist/.
+```
+
+Use `pnpm run bump <major.minor.patch>` to sync the version across
+`package.json`, `src/index.ts`, and `SKILL.md`. Build `dist/` after a source
+change. CI fails when `dist/` does not match `src/`.
+
+## Plan Policy
+
+jh uses its own protocol.
+
+- Keep one `PLAN.md` in the project root. Do not create a second `*plan.md`.
+- Plan before code. A feature names the files to create, edit, delete, or
+  move, and the items that complete it.
+- Implement only the planned items. Put a new request in a later version.
+- Mark an item done only when its code and check pass.
+- When a version is complete, run `/jh:clear`. It writes
+  `docs/changelogs/jh-<version>.md`, updates the index, and removes the
+  version from `PLAN.md`.
+- Do not keep a completed version in `PLAN.md`.
+
+A small change can use the commands directly. For a multi-version change,
+write the plan first.
+
+## Structural Invariants
+
+- **Single responsibility.** `src/index.ts` holds the whole server, as
+  `SKILL.md` states. Do not split it into modules without a demonstrated
+  need.
+- **Plan file fidelity.** The parser, the skill, and the tests use the same
+  format: version headings, feature headings, `Files:` blocks, and checkbox
+  items.
+- **One reply envelope.** Every MCP tool returns `success`, `step`, `payload`,
+  and `next_action`. An error uses `success: false` and `payload.error`.
+- **No hidden state.** The plan file is the state. Do not add a state
+  directory, a database, or a cache.
+- **Strict checks.** A failed command stays a failure. Do not report a skip as
+  a pass.
+
+## Deliverables
+
+Must-have items block a merge:
+
+- A unit test for each functional change. `make test` must pass.
+- A docstring on each public export. Describe the public behaviour and the
+  inputs.
+- A changelog entry in `docs/changelogs/` for a user-facing change.
+
+Nice-to-have items:
+
+- API documentation in `docs/`.
+- A note in `README.md` for a new argument or command.
+
+## Version Policy
+
+Major version: a breaking change to the plan format or the command protocol.
+Minor version: a new feature or an additive change.
+Patch version: a bug fix or a correction.
+
+## One Commit At A Time
+
+Make one commit for one isolated change. Use a conventional commit message,
+such as `feat: add plan version range suggestion`. Do not mix a refactor with
+a behaviour change.

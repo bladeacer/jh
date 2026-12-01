@@ -1,0 +1,159 @@
+export declare function resolveTarget(raw: string | undefined, base?: string): string | null;
+export type FileAction = "create" | "edit" | "delete" | "move";
+export interface PlanFileOp {
+    action: FileAction;
+    path: string;
+    to?: string;
+}
+export interface PlanItem {
+    text: string;
+    checked: boolean;
+    line: number;
+}
+export interface PlanFeature {
+    title: string;
+    line: number;
+    files: PlanFileOp[];
+    items: PlanItem[];
+}
+export interface PlanVersion {
+    version: string;
+    line: number;
+    features: PlanFeature[];
+}
+export interface ParsedPlan {
+    versions: PlanVersion[];
+    errors: string[];
+}
+/** Normalize a version argument to the `major.minor.patch` form. */
+export declare function normalizeVersion(raw: string): string | null;
+/** Compare two semantic versions by their numeric parts. */
+export declare function compareSemver(a: string, b: string): number;
+/**
+ * Parse the content of a plan file.
+ *
+ * A plan holds version headings (`## v0.1.0`), feature headings
+ * (`### Title`), an optional `Files:` block per feature, and checkbox
+ * items. The parser collects structural errors instead of guessing.
+ */
+export declare function parsePlan(content: string): ParsedPlan;
+/** List every `*plan.md` file in the project root, case-insensitively. */
+export declare function findPlanFiles(root: string): string[];
+/** Read and parse the canonical plan file. */
+export declare function readPlan(root: string): {
+    file: string | null;
+    planFiles: string[];
+    content: string;
+    plan: ParsedPlan;
+};
+/** Count the features, items, and checked items of one plan version. */
+export declare function versionStats(version: PlanVersion): {
+    version: string;
+    features: number;
+    items: number;
+    checked: number;
+    pending: number;
+    completed: boolean;
+};
+/** Return the versions that hold no pending item, in ascending order. */
+export declare function completedVersions(plan: ParsedPlan): PlanVersion[];
+export interface ImplTarget {
+    version: string;
+    feature: PlanFeature;
+}
+/**
+ * Select the features that `/jh:impl` must implement.
+ *
+ * With no version, the lowest version that holds pending items is selected.
+ * With no feature, every pending feature of the selected versions is
+ * selected. An ambiguous feature name is an error, never a guess.
+ */
+export declare function selectImplTargets(plan: ParsedPlan, versionFilter?: string, featureFilter?: string): {
+    targets: ImplTarget[];
+    errors: string[];
+};
+/**
+ * Mark checkbox items of one feature as done.
+ *
+ * A feature name that matches no feature is an error. A feature name that
+ * matches more than one feature is an error. The `items` list holds text
+ * fragments; when it is absent, every unchecked item of the feature is
+ * marked.
+ */
+export declare function markFeatureComplete(root: string, versionFilter: string, featureFilter: string, items?: string[]): {
+    version: string;
+    feature: string;
+    marked: string[];
+    remaining: number;
+};
+/** Generate changelog text from the checked plan features of one version. */
+export declare function generateChangelog(version: string, features: PlanFeature[], date?: string): string;
+/** Rewrite the changelog index from every versioned changelog file. */
+export declare function writeChangelogIndex(root: string): void;
+/** Remove one version section from plan content. */
+export declare function removeVersionSection(content: string, version: string): string;
+export interface ClearResult {
+    written: string[];
+    kept: string[];
+    removed: string[];
+    remaining_versions: string[];
+    dry_run: boolean;
+}
+/**
+ * Write the changelog of a completed version and remove that version from
+ * PLAN.md.
+ *
+ * The action refuses to touch a version that holds an unchecked item. A
+ * changelog that already exists is kept unchanged.
+ */
+export declare function clearVersions(root: string, versionFilter?: string, dryRun?: boolean): ClearResult;
+export interface PlanAudit {
+    plan_file: string | null;
+    plan_files: string[];
+    versions: number;
+    features: number;
+    items: number;
+    checked_items: number;
+    pending_items: number;
+    completed_versions: string[];
+    pending_versions: string[];
+    issues: string[];
+    warnings: string[];
+}
+/** Check one project plan for structure, freshness, and changelog coverage. */
+export declare function auditPlan(root: string): PlanAudit;
+/** Suggest the next version that a new plan must cover. */
+export declare function suggestVersionRange(root: string): {
+    current_version: string;
+    suggested_range: string;
+    basis: string;
+};
+/** Validate and normalize a version range such as `v0.2.0..v0.3.0`. */
+export declare function parseVersionRange(raw: string): string | null;
+export type ProjectStep = "format" | "lint" | "test" | "build";
+/** List the targets that a Makefile declares. */
+export declare function listMakeTargets(root: string): string[];
+/**
+ * Resolve the command for one step.
+ *
+ * A task runner wins only when its file declares the step. A manifest
+ * command comes next, and a package script is the final fallback.
+ */
+export declare function resolveCommand(root: string, kind: ProjectStep): string[] | null;
+export interface CommandResult {
+    code: number;
+    output: string;
+    truncated: boolean;
+}
+export type GateStep = {
+    status: "passed" | "failed" | "skipped" | "skipped_after_failure" | "dry_run";
+    command?: string;
+    exitCode?: number;
+    output?: string;
+    truncated?: boolean;
+};
+/** Run format, lint, test, and build with the Tooling Ladder. */
+export declare function runQualityGate(root: string, dryRun?: boolean): {
+    steps: Record<string, GateStep>;
+    failures: number;
+};
