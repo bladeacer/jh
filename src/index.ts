@@ -1385,7 +1385,7 @@ server.registerTool(
           audit.issues.length > 0
             ? "Fix the plan issues, then run /jh:plan again."
             : audit.pending_items > 0
-              ? "Run /jh:impl to implement the pending items."
+              ? "Ask the user to approve the plan, then run /jh:impl to implement the pending items."
               : "Run /jh:check, then run /jh:clear for each completed version.",
         );
       }
@@ -1524,6 +1524,7 @@ server.registerTool(
         rules: [
           "Change only the listed files and the listed items.",
           "Do not start a feature that PLAN.md does not list.",
+          "One call covers one version. Ask before you implement another version.",
           "Mark each finished feature complete with the same tool and complete=true.",
         ],
       };

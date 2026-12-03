@@ -87,12 +87,15 @@ These rules are mandatory. Do not wait for the user to type the command.
 
 1. The user asks for a plan, a roadmap, a scope breakdown, or a version range:
    run `/jh:plan`.
-2. You are about to modify code that implements a plan item: run `/jh:impl`
+2. A prompt holds plan details, such as a version, a feature, a file, or an
+   item: run `/jh:plan` first. Ask the user to approve the plan before
+   `/jh:impl`.
+3. You are about to modify code that implements a plan item: run `/jh:impl`
    first and use its feature list.
-3. Code that follows a plan is written: run `/jh:check`. Then mark the
+4. Code that follows a plan is written: run `/jh:check`. Then mark the
    finished feature complete.
-4. Every item of a version is checked: run `/jh:clear` for that version.
-5. The user asks which version is current, pending, or next: run
+5. Every item of a version is checked: run `/jh:clear` for that version.
+6. The user asks which version is current, pending, or next: run
    `/jh:version`.
 
 A request that says `/impl` or `/check` means `/jh:impl` or `/jh:check`.
@@ -186,6 +189,8 @@ Implement planned items.
 
 - With no argument, select the lowest version that holds a pending item and
   every pending feature of that version.
+- One call covers one version. Do not start a second version in the same call
+  unless the user asks for more.
 - With `version`, select that version. With `feature`, select one feature.
   With `items`, select only the pending items whose text holds one of the
   fragments.

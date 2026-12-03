@@ -100,6 +100,8 @@ async function run(): Promise<void> {
   assert.equal(plan.result.structuredContent.success, true);
   assert.equal(plan.result.structuredContent.step, "/jh:plan");
   assert.equal(plan.result.structuredContent.payload.pending_items, 2);
+  assert.match(plan.result.structuredContent.next_action, /approve/i);
+  assert.match(plan.result.structuredContent.next_action, /\/jh:impl/);
 
   const summary = await request(12, "tools/call", {
     name: "version",

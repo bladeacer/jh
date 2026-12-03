@@ -114,9 +114,12 @@ to approve it before it writes `PLAN.md`.
 The skill invokes the commands without a user prompt:
 
 1. A request for a plan, roadmap, or scope breakdown starts `/jh:plan`.
-2. A code change that implements a plan item starts `/jh:impl`.
-3. The end of an implementation runs `/jh:check`.
-4. A version with every item checked runs `/jh:clear`.
+2. A prompt that holds plan details starts `/jh:plan`. The skill asks the user
+   to approve the plan before `/jh:impl`.
+3. A code change that implements a plan item starts `/jh:impl`. One call
+   covers one version unless the user asks for more.
+4. The end of an implementation runs `/jh:check`.
+5. A version with every item checked runs `/jh:clear`.
 
 ## Core Philosophy
 

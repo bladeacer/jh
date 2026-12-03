@@ -1,7 +1,7 @@
 {
   "name": "jh",
   "version": "0.3.0",
-  "description": "Plan first, then implement: versioned PLAN.md files for AI coding agents.",
+  "description": "Minimal AI skill for creating plans when working with LLMs.",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

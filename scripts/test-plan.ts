@@ -98,6 +98,21 @@ check("selectImplTargets defaults to the lowest version with pending work", () =
   assert.equal(selection.targets[0].version, "0.2.0");
 });
 
+check("selectImplTargets uses one version when no version is given", () => {
+  const plan = parsePlan(
+    "# PLAN\n\n## v0.2.0\n\n### First\n\nFiles:\n- edit `src/a.ts`\n\n" +
+      "- [ ] A.\n\n### Second\n\nFiles:\n- edit `src/b.ts`\n\n- [ ] B.\n\n" +
+      "## v0.3.0\n\n### Third\n\nFiles:\n- edit `src/c.ts`\n\n- [ ] C.\n",
+  );
+  const selection = selectImplTargets(plan);
+  assert.deepEqual(selection.errors, []);
+  assert.ok(selection.targets.length > 1);
+  assert.ok(
+    selection.targets.every((target) => target.version === "0.2.0"),
+    "every selected feature comes from one version",
+  );
+});
+
 check("selectImplTargets rejects an ambiguous feature name", () => {
   const plan = parsePlan(`${SAMPLE}\n### Add changelog index\n\nFiles:\n- edit \`README.md\`\n\n- [ ] Link it.\n`);
   const selection = selectImplTargets(plan, "v0.3.0", "changelog");

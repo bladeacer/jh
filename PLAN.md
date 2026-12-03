@@ -11,11 +11,11 @@ Files:
 - edit `scripts/test-plan.ts`
 - edit `scripts/test-connection.ts`
 
-- [ ] State that a prompt with plan details plans first and asks before `/jh:impl`.
-- [ ] Limit one `/jh:impl` call to one version unless the user asks for more.
-- [ ] Make the `plan` tool `next_action` ask the user to approve `/jh:impl`.
-- [ ] Test that a no-argument selection uses one version only.
-- [ ] Assert the approval guidance in the MCP integration test.
+- [x] State that a prompt with plan details plans first and asks before `/jh:impl`.
+- [x] Limit one `/jh:impl` call to one version unless the user asks for more.
+- [x] Make the `plan` tool `next_action` ask the user to approve `/jh:impl`.
+- [x] Test that a no-argument selection uses one version only.
+- [x] Assert the approval guidance in the MCP integration test.
 
 ### Check changelog dates
 
