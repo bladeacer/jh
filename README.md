@@ -28,9 +28,22 @@ you to approve the version range. After you approve it, run `/jh:impl`. The
 agent changes only the listed files. Run `/jh:check`, then `/jh:clear` to write
 the changelog.
 
-For a pre-built server, download a release from the
-[releases page](https://github.com/bladeacer/jh/releases). To install the bare
-skill, run `npx skills add bladeacer/jh` and then `/jh`.
+For other install options, see [Installation](#installation).
+
+## Installation
+
+### GitHub Releases (Recommended)
+
+Download the latest release from the
+[releases page](https://github.com/bladeacer/jh/releases). Each release bundles
+`dist/index.js`, `dist/index.d.ts`, `SKILL.md`, `LICENSE`, `README.md`, and
+`CREDITS.md`. Set the path to `dist/index.js` in your agent config. No install
+or build is needed.
+
+### Bare skill
+
+Run `npx skills add bladeacer/jh`, then use `/jh`. Or load a local `SKILL.md`
+with one of the harness actions in [Quick start](#quick-start).
 
 ### MCP server setup
 
