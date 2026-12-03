@@ -736,4 +736,25 @@ check("versionSummary reports a compact prerelease", () => {
   assert.equal(summary.suggested_range, "v0.5.0-beta-1");
 });
 
+check("auditPlan accepts a plan with no version section", () => {
+  const root = tempProject({ "PLAN.md": "# PLAN\n" });
+  const audit = auditPlan(root);
+  assert.deepEqual(audit.issues, []);
+  assert.deepEqual(audit.warnings, []);
+  assert.equal(audit.versions, 0);
+});
+
+check("versionSummary accepts an empty plan and suggests a range", () => {
+  const root = tempProject({
+    "package.json": JSON.stringify({ version: "0.2.0" }),
+    "PLAN.md": "# PLAN\n",
+    "docs/changelogs/v0.2.0.md": "### jh 0.2.0\n",
+  });
+  const summary = versionSummary(root);
+  assert.deepEqual(summary.issues, []);
+  assert.equal(summary.plan_file, "PLAN.md");
+  assert.equal(summary.next_version, null);
+  assert.equal(summary.suggested_range, "v0.3.0");
+});
+
 console.log(`Status: ${passed} plan tests passed.`);

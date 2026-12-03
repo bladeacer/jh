@@ -1057,7 +1057,6 @@ export function auditPlan(root: string): PlanAudit {
       `Found ${planFiles.length} plan files: ${planFiles.join(", ")}. Keep no more than one *plan.md.`,
     );
   }
-  if (file && plan.versions.length === 0) issues.push("PLAN.md holds no version section.");
   issues.push(...plan.errors);
 
   for (const version of plan.versions) {
@@ -1484,7 +1483,7 @@ export function runQualityGate(root: string, dryRun = false): {
 // --- MCP server --------------------------------------------------------
 const server = new McpServer({
   name: "jh",
-  version: "0.5.0",
+  version: "0.6.0",
 });
 
 /** Return the SKILL.md file so a host can load the bare skill. */
@@ -1564,6 +1563,25 @@ server.registerTool(
       if (planFiles.length === 1) {
         const audit = auditPlan(target);
         const { plan } = readPlan(target);
+        if (plan.versions.length === 0) {
+          const suggestion = suggestVersionRange(target);
+          if (requested) {
+            return envelope(
+              "/jh:plan",
+              {
+                plan_file: audit.plan_file,
+                version_range: requested,
+                suggested_range: suggestion.suggested_range,
+              },
+              `Write the first version section ${requested} in PLAN.md. Group related features.`,
+            );
+          }
+          return envelope(
+            "/jh:plan",
+            { plan_file: audit.plan_file, ...suggestion, requires_confirmation: true },
+            `Ask the user to approve ${suggestion.suggested_range}. Then add that version to PLAN.md.`,
+          );
+        }
         const stats = plan.versions.map(versionStats);
         const next = selectImplTargets(plan).targets;
         const nextVersion = next[0]?.version ?? null;
@@ -1852,9 +1870,11 @@ server.registerTool(
         { ...summary },
         !summary.plan_file
           ? "Run /jh:plan to write a plan."
-          : summary.next_version
-            ? `Run /jh:impl to implement v${summary.next_version}.`
-            : "Run /jh:check, then run /jh:clear for each completed version.",
+          : summary.versions.length === 0
+            ? `Run /jh:plan with ${summary.suggested_range} to add work.`
+            : summary.next_version
+              ? `Run /jh:impl to implement v${summary.next_version}.`
+              : "Run /jh:check, then run /jh:clear for each completed version.",
       );
     } catch (error) {
       return errorReply("/jh:version", messageOf(error));

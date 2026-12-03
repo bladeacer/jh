@@ -105,7 +105,8 @@ Files:
 `PLAN.md` is the whole plan. jh refuses a second `*plan.md` file. A version
 holds `###` features. Each feature has a `Files:` block and checkbox items.
 An item is done only when its code and check pass. A version is complete when
-every item under it is checked.
+every item under it is checked. An empty `PLAN.md` is valid. It means the
+project holds no pending work, and `/jh:plan` suggests the next version.
 
 A version heading may hold a prerelease suffix, such as `## v0.2.0-beta.1`.
 Compact forms such as `-alpha`, `-alpha-2`, `-beta`, `-beta-1`, `-rc`, and

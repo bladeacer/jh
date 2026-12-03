@@ -3,7 +3,7 @@ name: jh
 license: Apache-2.0
 metadata:
   author: bladeacer
-  version: "0.5.0"
+  version: "0.6.0"
 description: "Plan first, then implement. Writes one versioned PLAN.md with
   checkbox items and file-level intent, implements only planned work, checks
   the code, and clears completed versions into changelogs."
@@ -157,6 +157,9 @@ Rules:
 - Plan paths relative to the workspace root.
 - Do not put an empty version section in the file.
 - Do not put unrelated features in one version.
+
+An empty `PLAN.md` is valid. It means the project holds no pending work.
+`/jh:plan` then suggests the next version range and asks you to approve it.
 
 The `Files:` block is the contract for `/jh:impl`. A feature without file
 entries is incomplete. A feature without items is incomplete.
