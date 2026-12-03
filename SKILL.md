@@ -3,7 +3,7 @@ name: jh
 license: Apache-2.0
 metadata:
   author: bladeacer
-  version: "0.4.0"
+  version: "0.5.0"
 description: "Plan first, then implement. Writes one versioned PLAN.md with
   checkbox items and file-level intent, implements only planned work, checks
   the code, and clears completed versions into changelogs."
@@ -64,8 +64,10 @@ scaffolding. Do not skip the plan file, the checkbox state, or the check gate.
 - The **workspace** is the directory that holds the user project.
 - The **plan file** is `PLAN.md` in the workspace root.
 - A **version** is a semantic version section, such as `## v0.2.0`. A
-  prerelease suffix is allowed, such as `## v0.2.0-beta.1`, and sorts before
-  the final release. Build metadata (`+build`) is not a plan version.
+  prerelease suffix is allowed, such as `## v0.2.0-beta.1` or
+  `## v0.2.0-beta-1`, and sorts before the final release. Compact suffixes
+  are `-alpha`, `-alpha-2`, `-beta`, `-beta-1`, `-rc`, and `-rc-3`. Build
+  metadata (`+build`) is not a plan version.
 - A **feature** is a `###` heading under a version. A feature is one coherent
   change.
 - A **file entry** is a `Files:` bullet that names a create, edit, delete, or
@@ -98,7 +100,8 @@ These rules are mandatory. Do not wait for the user to type the command.
 6. The user asks which version is current, pending, or next: run
    `/jh:version`.
 
-A request that says `/impl` or `/check` means `/jh:impl` or `/jh:check`.
+Use the full names `/jh:impl` and `/jh:check`. A request that says `/impl` or
+`/check` means the same command.
 When the host does not expose the command server, apply the intent of each
 command as a manual step. Do not wait for a tool that the host does not
 provide.
@@ -343,5 +346,8 @@ command as `skipped`.
 Major version: a breaking change to the plan format or the command protocol.
 Minor version: a new feature or an additive change.
 Patch version: a bug fix or a correction.
-Prerelease: a suffix such as `-beta.1` or `-rc.1` after the version. A
-prerelease sorts before its final release. Build metadata is not allowed.
+Prerelease: a suffix such as `-beta.1` or `-rc.1` after the version. Compact
+forms such as `-alpha`, `-alpha-2`, `-beta`, `-beta-1`, `-rc`, and `-rc-3` are
+also accepted. The order is `alpha` < `alpha-2` < `beta` < `beta-1` < `rc` <
+`rc-3`. A prerelease sorts before its final release. Build metadata is not
+allowed.

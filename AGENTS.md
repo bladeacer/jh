@@ -18,6 +18,10 @@ The main deliverables are one protocol specification (`SKILL.md`) and one MCP
 server (`src/index.ts`). The server holds the complete implementation in one
 file. `dist/index.js` is the tracked bundle.
 
+Use the canonical command names `/jh:plan`, `/jh:impl`, `/jh:check`,
+`/jh:clear`, and `/jh:version`. The MCP tools use the same names without the
+`/jh:` prefix. Changelogs use `docs/changelogs/v<version>.md` by default.
+
 ## Documentation Style
 
 Write documentation with the vendored `skills/simple-english/SKILL.md` rules.
@@ -55,6 +59,10 @@ make clean          # Remove dist/.
 Use `pnpm run bump <major.minor.patch>` to sync the version across
 `package.json`, `src/index.ts`, and `SKILL.md`. Build `dist/` after a source
 change. CI fails when `dist/` does not match `src/`.
+
+`make test_mcp` runs the end-to-end test. A text-in/text-out client sends
+JSON-RPC frames to the MCP server and reads its reply frames. The test also
+reads the `jh` prompt text. No LLM session runs in the test.
 
 ## Plan Policy
 

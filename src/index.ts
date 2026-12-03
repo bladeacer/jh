@@ -133,7 +133,9 @@ interface SemVerParts {
 
 /**
  * The semantic version grammar of a plan heading. Build metadata is absent
- * because it does not change precedence.
+ * because it does not change precedence. A hyphenated identifier such as
+ * `beta-1` stays intact, so a compact suffix keeps its spelling in a file
+ * name.
  */
 const SEMVER_PATTERN = new RegExp(
   "^v?(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)" +
@@ -174,7 +176,10 @@ export function normalizeVersion(raw: string): string | null {
   return headingVersion(raw);
 }
 
-/** Compare two prerelease identifier lists with the semantic version rules. */
+/**
+ * Compare two prerelease identifier lists with the semantic version rules.
+ * A compact suffix is one identifier, so `beta` sorts before `beta-1`.
+ */
 function comparePrerelease(a: string[], b: string[]): number {
   if (a.length === 0 && b.length === 0) return 0;
   if (a.length === 0) return 1;
@@ -1479,7 +1484,7 @@ export function runQualityGate(root: string, dryRun = false): {
 // --- MCP server --------------------------------------------------------
 const server = new McpServer({
   name: "jh",
-  version: "0.4.0",
+  version: "0.5.0",
 });
 
 /** Return the SKILL.md file so a host can load the bare skill. */

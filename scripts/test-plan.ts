@@ -674,4 +674,66 @@ check("versionSummary reports no tags outside a git repository", () => {
   assert.equal(summary.latest_tag, null);
 });
 
+const COMPACT_SUFFIXES = ["-beta", "-alpha", "-rc", "-beta-1", "-alpha-2", "-rc-3"];
+
+check("normalizeVersion accepts each compact prerelease suffix", () => {
+  for (const suffix of COMPACT_SUFFIXES) {
+    assert.equal(normalizeVersion(`v0.5.0${suffix}`), `0.5.0${suffix}`);
+  }
+});
+
+check("parsePlan accepts each compact prerelease suffix", () => {
+  for (const suffix of COMPACT_SUFFIXES) {
+    const plan = parsePlan(
+      `# PLAN\n\n## v0.5.0${suffix}\n\n### Work\n\nFiles:\n- edit \`src/a.ts\`\n\n- [ ] Do.\n`,
+    );
+    assert.deepEqual(plan.errors, []);
+    assert.equal(plan.versions[0].version, `0.5.0${suffix}`);
+  }
+});
+
+check("compareSemver orders compact prerelease suffixes", () => {
+  const order = [
+    "0.5.0-alpha",
+    "0.5.0-alpha-2",
+    "0.5.0-beta",
+    "0.5.0-beta-1",
+    "0.5.0-rc",
+    "0.5.0-rc-3",
+  ];
+  for (let i = 1; i < order.length; i++) {
+    assert.ok(compareSemver(order[i - 1], order[i]) < 0, `${order[i - 1]} < ${order[i]}`);
+    assert.ok(compareSemver(order[i], order[i - 1]) > 0, `${order[i]} > ${order[i - 1]}`);
+  }
+});
+
+check("parseVersionRange accepts compact prerelease bounds", () => {
+  assert.equal(parseVersionRange("v0.5.0-alpha..v0.5.0-rc-3"), "v0.5.0-alpha..v0.5.0-rc-3");
+  assert.equal(parseVersionRange("v0.5.0-rc-3..v0.5.0-alpha"), null);
+});
+
+check("clearVersions keeps a compact suffix in the changelog path", () => {
+  const root = tempProject({
+    "PLAN.md":
+      "# PLAN\n\n## v0.5.0-rc-3\n\n### Work\n\nFiles:\n- edit `src/a.ts`\n\n- [ ] Do.\n",
+  });
+  markFeatureComplete(root, "v0.5.0-rc-3", "Work");
+  const result = clearVersions(root, "v0.5.0-rc-3");
+  assert.deepEqual(result.written, ["docs/changelogs/v0.5.0-rc-3.md"]);
+  const index = fs.readFileSync(path.join(root, "docs/changelogs/index.md"), "utf-8");
+  assert.match(index, /- \[0\.5\.0-rc-3\]\(v0\.5\.0-rc-3\.md\)/);
+});
+
+check("versionSummary reports a compact prerelease", () => {
+  const root = tempProject({
+    "package.json": JSON.stringify({ version: "0.5.0-beta-1" }),
+    "PLAN.md":
+      "# PLAN\n\n## v0.5.0-beta-1\n\n### Work\n\nFiles:\n- edit `src/a.ts`\n\n- [ ] Do.\n",
+  });
+  const summary = versionSummary(root);
+  assert.deepEqual(summary.pending_versions, ["0.5.0-beta-1"]);
+  assert.equal(summary.next_version, "0.5.0-beta-1");
+  assert.equal(summary.suggested_range, "v0.5.0-beta-1");
+});
+
 console.log(`Status: ${passed} plan tests passed.`);
