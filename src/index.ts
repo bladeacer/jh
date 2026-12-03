@@ -52,8 +52,7 @@ const ROOT = path.resolve(__dirname, "..");
 const WORKSPACE = process.env.JH_WORKSPACE || process.cwd();
 
 const PLAN_NAME = "PLAN.md";
-const CHANGELOG_DIR = "docs/changelogs";
-const CHANGELOG_PREFIX = "jh-";
+const LEGACY_CHANGELOG_PREFIX = "jh-";
 const MAX_COMMAND_OUTPUT_CHARS = 20000;
 
 /** The maximum time that one project command can run, in milliseconds. */
@@ -582,14 +581,118 @@ export function markFeatureComplete(
 }
 
 // --- Changelog writing ------------------------------------------------
-function changelogPath(root: string, version: string): string {
-  return path.join(root, CHANGELOG_DIR, `${CHANGELOG_PREFIX}${version}.md`);
+/** The directory and filename template of a project's versioned changelogs. */
+export interface ChangelogConfig {
+  directory: string;
+  filename: string;
 }
 
-/** Read the version of a `jh-<version>.md` file name, or null. */
-function changelogVersion(name: string): string | null {
-  if (!name.startsWith(CHANGELOG_PREFIX) || !name.endsWith(".md")) return null;
-  return normalizeVersion(name.slice(CHANGELOG_PREFIX.length, -3));
+const DEFAULT_CHANGELOG_CONFIG: ChangelogConfig = {
+  directory: "docs/changelogs",
+  filename: "v{version}.md",
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Read `.jh.json` and return the changelog directory and filename template.
+ *
+ * A missing file or field uses `docs/changelogs` and `v{version}.md`. The
+ * directory must stay inside the workspace root. The filename must be a
+ * Markdown name that holds exactly one `{version}` placeholder.
+ */
+export function readChangelogConfig(root: string): ChangelogConfig {
+  const configPath = path.join(root, ".jh.json");
+  let raw: unknown = {};
+  if (fs.existsSync(configPath)) {
+    try {
+      raw = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    } catch (error) {
+      throw new Error(`Cannot parse .jh.json: ${messageOf(error)}`);
+    }
+  }
+  const top = isRecord(raw) ? raw : {};
+  const section = isRecord(top.changelog) ? top.changelog : {};
+  const directory =
+    typeof section.directory === "string" && section.directory.trim()
+      ? section.directory.trim()
+      : DEFAULT_CHANGELOG_CONFIG.directory;
+  const filename =
+    typeof section.filename === "string" && section.filename.trim()
+      ? section.filename.trim()
+      : DEFAULT_CHANGELOG_CONFIG.filename;
+
+  const dir = path.normalize(directory);
+  const base = path.resolve(root);
+  const full = path.resolve(base, dir);
+  if (path.isAbsolute(dir) || (full !== base && !full.startsWith(base + path.sep))) {
+    throw new Error(`Changelog directory "${directory}" is outside the workspace root.`);
+  }
+  if (filename.split("{version}").length - 1 !== 1) {
+    throw new Error(`Changelog filename "${filename}" must hold exactly one {version}.`);
+  }
+  if (!filename.endsWith(".md")) {
+    throw new Error(`Changelog filename "${filename}" must be a Markdown name ending in .md.`);
+  }
+  if (filename.includes("/") || filename.includes("\\")) {
+    throw new Error(`Changelog filename "${filename}" must be a file name, not a path.`);
+  }
+  return { directory: dir, filename };
+}
+
+function changelogNamePattern(config: ChangelogConfig): RegExp {
+  const parts = config.filename.split("{version}");
+  return new RegExp(`^${escapeRegExp(parts[0] ?? "")}(.+)${escapeRegExp(parts[1] ?? "")}$`);
+}
+
+/** Return the version of a configured or legacy changelog file name, or null. */
+function changelogVersion(name: string, config: ChangelogConfig): string | null {
+  const match = changelogNamePattern(config).exec(name);
+  if (match) {
+    const version = normalizeVersion(match[1]);
+    if (version) return version;
+  }
+  const legacy = new RegExp(`^${escapeRegExp(LEGACY_CHANGELOG_PREFIX)}(.+)\\.md$`).exec(name);
+  return legacy ? normalizeVersion(legacy[1]) : null;
+}
+
+/** Return true when a valid legacy name differs from the configured name. */
+function isLegacyChangelogName(name: string, config: ChangelogConfig): boolean {
+  const match = new RegExp(`^${escapeRegExp(LEGACY_CHANGELOG_PREFIX)}(.+)\\.md$`).exec(name);
+  if (!match) return false;
+  const version = normalizeVersion(match[1]);
+  if (!version) return false;
+  return name !== config.filename.replace("{version}", version);
+}
+
+function changelogPath(root: string, version: string, config = readChangelogConfig(root)): string {
+  return path.join(root, config.directory, config.filename.replace("{version}", version));
+}
+
+function legacyChangelogPath(root: string, version: string, config: ChangelogConfig): string {
+  const name = `${LEGACY_CHANGELOG_PREFIX}${version}.md`;
+  if (config.filename.replace("{version}", version) === name) {
+    return changelogPath(root, version, config);
+  }
+  return path.join(root, config.directory, name);
+}
+
+/** Return the path of an existing changelog, preferring the configured name. */
+function existingChangelog(root: string, version: string, config: ChangelogConfig): string | null {
+  const current = changelogPath(root, version, config);
+  if (fs.existsSync(current)) return current;
+  const legacy = legacyChangelogPath(root, version, config);
+  return fs.existsSync(legacy) ? legacy : null;
+}
+
+function changelogExists(root: string, version: string, config: ChangelogConfig): boolean {
+  return existingChangelog(root, version, config) !== null;
 }
 
 /** Generate changelog text from the checked plan features of one version. */
@@ -632,13 +735,15 @@ export function generateChangelog(
 
 /** Rewrite the changelog index from every versioned changelog file. */
 export function writeChangelogIndex(root: string): void {
-  const dir = path.join(root, CHANGELOG_DIR);
+  const config = readChangelogConfig(root);
+  const dir = path.join(root, config.directory);
   fs.mkdirSync(dir, { recursive: true });
-  const versions = fs
+  const files = fs
     .readdirSync(dir)
-    .map((name) => changelogVersion(name))
-    .filter((version): version is string => Boolean(version))
-    .sort((a, b) => compareSemver(b, a));
+    .filter((name) => name.endsWith(".md") && name !== "index.md")
+    .map((name) => ({ name, version: changelogVersion(name, config) }))
+    .filter((entry): entry is { name: string; version: string } => Boolean(entry.version))
+    .sort((a, b) => compareSemver(b.version, a.version));
 
   const indexPath = path.join(dir, "index.md");
   let preamble = "# jh Changelogs\n\n<!-- CHANGELOG_LIST -->";
@@ -649,7 +754,7 @@ export function writeChangelogIndex(root: string): void {
     const existing = lines.slice(0, end).join("\n").trimEnd();
     if (existing.trim()) preamble = existing;
   }
-  const entries = versions.map((version) => `- [${version}](${CHANGELOG_PREFIX}${version}.md)`);
+  const entries = files.map(({ name, version }) => `- [${version}](${name})`);
   fs.writeFileSync(indexPath, `${preamble}\n\n${entries.join("\n")}\n`.trimEnd() + "\n", "utf-8");
 }
 
@@ -726,13 +831,15 @@ export function clearVersions(
     }
   }
 
+  const config = readChangelogConfig(root);
   const written: string[] = [];
   const kept: string[] = [];
   const removed: string[] = [];
   for (const version of candidates) {
-    const file = changelogPath(root, version.version);
-    if (fs.existsSync(file)) {
-      kept.push(path.relative(root, file));
+    const file = changelogPath(root, version.version, config);
+    const existing = existingChangelog(root, version.version, config);
+    if (existing) {
+      kept.push(path.relative(root, existing));
     } else {
       written.push(path.relative(root, file));
       if (!dryRun) {
@@ -761,6 +868,37 @@ export function clearVersions(
   };
 }
 
+/**
+ * Read the `Date: _YYYY-MM-DD_` line of a changelog.
+ *
+ * The result is `valid` for a real calendar date, `missing` when the line is
+ * absent, `malformed` when the line does not hold an underscore-wrapped
+ * `YYYY-MM-DD`, and `impossible` when the date is not on the calendar.
+ */
+function changelogDate(content: string): {
+  state: "valid" | "missing" | "malformed" | "impossible";
+  value?: string;
+} {
+  const line = content
+    .split("\n")
+    .map((entry) => entry.trim())
+    .find((entry) => /^Date:/i.test(entry));
+  if (!line) return { state: "missing" };
+  const match = /^Date:\s*_([^_]*)_\s*$/i.exec(line);
+  if (!match) return { state: "malformed" };
+  const value = match[1];
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!parts) return { state: "malformed", value };
+  const year = Number(parts[1]);
+  const month = Number(parts[2]);
+  const day = Number(parts[3]);
+  if (month < 1 || month > 12) return { state: "impossible", value };
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+  if (day < 1 || day > days) return { state: "impossible", value };
+  return { state: "valid", value };
+}
+
 /** Return the feature headings of one changelog file. */
 function changelogHeadings(content: string): string[] {
   return content
@@ -772,23 +910,35 @@ function changelogHeadings(content: string): string[] {
 /**
  * Check the changelog directory against the plan and the index.
  *
- * The check covers the changelog header, the feature headings of a
- * completed version, empty changelogs, a version that still has a changelog
- * while unfinished, and index drift in both directions.
+ * The check covers the changelog header, its Date line, the feature headings
+ * of a completed version, empty changelogs, a version that still has a
+ * changelog while unfinished, and index drift in both directions. It uses the
+ * configured directory and filename, and warns when a legacy
+ * `jh-<version>.md` file needs a rename. The caller can pass `today` as
+ * `YYYY-MM-DD` to make the future-date check repeatable.
  */
-export function changelogWarnings(root: string, plan: ParsedPlan): string[] {
+export function changelogWarnings(
+  root: string,
+  plan: ParsedPlan,
+  today: string = new Date().toISOString().slice(0, 10),
+): string[] {
   const warnings: string[] = [];
-  const dir = path.join(root, CHANGELOG_DIR);
+  const config = readChangelogConfig(root);
+  const dir = path.join(root, config.directory);
   const names = isDirectory(dir) ? fs.readdirSync(dir).sort() : [];
   const entries = names
-    .filter((name) => name.startsWith(CHANGELOG_PREFIX) && name.endsWith(".md"))
-    .map((name) => ({ name, version: changelogVersion(name) }));
+    .filter((name) => name.endsWith(".md") && name !== "index.md")
+    .map((name) => ({ name, version: changelogVersion(name, config) }));
   const versioned: string[] = [];
   for (const entry of entries) {
-    if (!entry.version) {
+    if (entry.version && isLegacyChangelogName(entry.name, config)) {
       warnings.push(
-        `${CHANGELOG_DIR}/${entry.name} does not follow ${CHANGELOG_PREFIX}<version>.md.`,
+        `${config.directory}/${entry.name} uses the legacy name. ` +
+          `Rename it to ${config.filename.replace("{version}", entry.version)}.`,
       );
+    }
+    if (!entry.version) {
+      warnings.push(`${config.directory}/${entry.name} does not follow ${config.filename}.`);
       continue;
     }
     versioned.push(entry.version);
@@ -796,36 +946,46 @@ export function changelogWarnings(root: string, plan: ParsedPlan): string[] {
 
   const completed = completedVersions(plan);
   for (const version of completed) {
-    const name = `${CHANGELOG_PREFIX}${version.version}.md`;
-    const full = path.join(dir, name);
-    if (!fs.existsSync(full)) {
+    const full = existingChangelog(root, version.version, config);
+    if (!full) {
       warnings.push(`Version v${version.version} is implemented but has no changelog. Run /jh:clear.`);
       continue;
     }
+    const name = path.basename(full);
     warnings.push(
       `Version v${version.version} has a changelog but is still in PLAN.md. ` +
         "Run /jh:clear to remove the section.",
     );
     const content = fs.readFileSync(full, "utf-8");
+    const date = changelogDate(content);
+    if (date.state === "missing") {
+      warnings.push(`${config.directory}/${name} has no Date line. Add "Date: _YYYY-MM-DD_".`);
+    } else if (date.state === "malformed") {
+      warnings.push(`${config.directory}/${name} has a malformed Date. Use "Date: _YYYY-MM-DD_".`);
+    } else if (date.state === "impossible") {
+      warnings.push(`${config.directory}/${name} has an impossible Date: _${date.value}_.`);
+    } else if (date.value && date.value > today) {
+      warnings.push(`${config.directory}/${name} has a date later than today (${today}).`);
+    }
     const headings = changelogHeadings(content);
     if (headings[0]?.toLowerCase() !== `jh ${version.version}`.toLowerCase()) {
-      warnings.push(`${CHANGELOG_DIR}/${name} must start with "### jh ${version.version}".`);
+      warnings.push(`${config.directory}/${name} must start with "### jh ${version.version}".`);
     }
     const titleSet = new Set(headings.map((title) => title.toLowerCase()));
     for (const feature of version.features) {
       if (!titleSet.has(feature.title.toLowerCase())) {
-        warnings.push(`${CHANGELOG_DIR}/${name} does not mention feature "${feature.title}".`);
+        warnings.push(`${config.directory}/${name} does not mention feature "${feature.title}".`);
       }
     }
     const hasBullet = content.split("\n").some((line) => /^[-*]\s+\S/.test(line.trim()));
     if (headings.length < 2 && !hasBullet) {
-      warnings.push(`${CHANGELOG_DIR}/${name} holds no feature section or list item.`);
+      warnings.push(`${config.directory}/${name} holds no feature section or list item.`);
     }
   }
 
   for (const version of plan.versions) {
     if (versionStats(version).completed) continue;
-    if (fs.existsSync(changelogPath(root, version.version))) {
+    if (changelogExists(root, version.version, config)) {
       warnings.push(
         `Version v${version.version} has a changelog but still has unchecked item(s). ` +
           "Finish the version or correct the changelog.",
@@ -836,21 +996,21 @@ export function changelogWarnings(root: string, plan: ParsedPlan): string[] {
   const indexPath = path.join(dir, "index.md");
   if (!fs.existsSync(indexPath)) {
     if (versioned.length > 0) {
-      warnings.push(`${CHANGELOG_DIR}/index.md is missing. Run /jh:clear.`);
+      warnings.push(`${config.directory}/index.md is missing. Run /jh:clear.`);
     }
     return warnings;
   }
   const index = fs.readFileSync(indexPath, "utf-8");
-  for (const version of versioned) {
-    if (!index.includes(`${CHANGELOG_PREFIX}${version}.md`)) {
-      warnings.push(`${CHANGELOG_DIR}/index.md does not link v${version}. Run /jh:clear.`);
+  for (const entry of entries) {
+    if (entry.version && !index.includes(entry.name)) {
+      warnings.push(`${config.directory}/index.md does not link v${entry.version}. Run /jh:clear.`);
     }
   }
   for (const match of index.matchAll(/\]\(([^)\s]+)\)/g)) {
     const link = match[1];
-    if (!link.startsWith(CHANGELOG_PREFIX) || !link.endsWith(".md")) continue;
+    if (!link.endsWith(".md")) continue;
     if (!fs.existsSync(path.join(dir, link))) {
-      warnings.push(`${CHANGELOG_DIR}/index.md links ${link}, which does not exist.`);
+      warnings.push(`${config.directory}/index.md links ${link}, which does not exist.`);
     }
   }
   return warnings;
@@ -951,6 +1111,29 @@ function readPackageVersion(root: string): string | null {
   }
 }
 
+/** List the local git tags of a workspace, or an empty list outside a repository. */
+export function readGitTags(root: string): string[] {
+  try {
+    const output = execFileSync("git", ["tag", "--list"], {
+      cwd: root,
+      encoding: "utf-8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    return output
+      .split("\n")
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** Find the tag that names a version, with or without a `v` prefix. */
+function tagForVersion(tags: string[], version: string): string | null {
+  const plain = version.replace(/^v/, "");
+  return tags.find((tag) => tag === `v${plain}`) ?? tags.find((tag) => tag === plain) ?? null;
+}
+
 /** Suggest the next version that a new plan must cover. */
 export function suggestVersionRange(root: string): {
   current_version: string;
@@ -967,7 +1150,8 @@ export function suggestVersionRange(root: string): {
     };
   }
   const base = formatVersion({ ...parts, prerelease: [] });
-  if (!fs.existsSync(changelogPath(root, current))) {
+  const config = readChangelogConfig(root);
+  if (!changelogExists(root, current, config)) {
     return {
       current_version: current,
       suggested_range: `v${current}`,
@@ -977,7 +1161,7 @@ export function suggestVersionRange(root: string): {
           : `Version ${current} has no changelog yet, so the current version is the target.`,
     };
   }
-  if (parts.prerelease.length > 0 && !fs.existsSync(changelogPath(root, base))) {
+  if (parts.prerelease.length > 0 && !changelogExists(root, base, config)) {
     return {
       current_version: current,
       suggested_range: `v${base}`,
@@ -1006,6 +1190,9 @@ export interface VersionSummary {
   next_version: string | null;
   changelogs: string[];
   latest_changelog: string | null;
+  git_tags: string[];
+  package_tag: string | null;
+  latest_tag: string | null;
   suggested_range: string;
   basis: string;
   issues: string[];
@@ -1026,14 +1213,17 @@ export function versionSummary(root: string): VersionSummary {
   const pending = versions
     .filter((entry) => entry.pending > 0)
     .sort((a, b) => compareSemver(a.version, b.version));
-  const dir = path.join(root, CHANGELOG_DIR);
+  const config = readChangelogConfig(root);
+  const dir = path.join(root, config.directory);
   const changelogs = (isDirectory(dir) ? fs.readdirSync(dir) : [])
-    .map((name) => changelogVersion(name))
+    .map((name) => changelogVersion(name, config))
     .filter((version): version is string => Boolean(version))
     .sort(compareSemver);
   const suggestion = suggestVersionRange(root);
+  const packageVersion = readPackageVersion(root);
+  const tags = readGitTags(root).sort(compareSemver);
   return {
-    package_version: readPackageVersion(root),
+    package_version: packageVersion,
     plan_file: file,
     plan_files: planFiles,
     versions,
@@ -1042,6 +1232,9 @@ export function versionSummary(root: string): VersionSummary {
     next_version: pending[0]?.version ?? null,
     changelogs,
     latest_changelog: changelogs.length > 0 ? changelogs[changelogs.length - 1] : null,
+    git_tags: tags,
+    package_tag: packageVersion ? tagForVersion(tags, packageVersion) : null,
+    latest_tag: tags.length > 0 ? tags[tags.length - 1] : null,
     suggested_range: suggestion.suggested_range,
     basis: suggestion.basis,
     issues: audit.issues,
@@ -1286,7 +1479,7 @@ export function runQualityGate(root: string, dryRun = false): {
 // --- MCP server --------------------------------------------------------
 const server = new McpServer({
   name: "jh",
-  version: "0.3.0",
+  version: "0.4.0",
 });
 
 /** Return the SKILL.md file so a host can load the bare skill. */

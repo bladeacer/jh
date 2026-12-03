@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -13,6 +14,7 @@ import {
   normalizeVersion,
   parsePlan,
   parseVersionRange,
+  readChangelogConfig,
   resolveCommand,
   runQualityGate,
   selectImplTargets,
@@ -36,6 +38,21 @@ function tempProject(files: Record<string, string>): string {
     fs.mkdirSync(path.dirname(full), { recursive: true });
     fs.writeFileSync(full, content, "utf-8");
   }
+  return root;
+}
+
+function gitProject(tags: string[], version = "0.2.0"): string {
+  const root = tempProject({ "package.json": JSON.stringify({ version }) });
+  const git = (args: string[]) =>
+    execFileSync("git", [
+      "-C", root, "-c", "tag.gpgsign=false", "-c", "commit.gpgsign=false", ...args,
+    ], { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] });
+  git(["init", "-q"]);
+  git([
+    "-c", "user.name=test", "-c", "user.email=test@example.com",
+    "commit", "--allow-empty", "-q", "-m", "init",
+  ]);
+  for (const tag of tags) git(["tag", tag]);
   return root;
 }
 
@@ -171,31 +188,31 @@ check("clearVersions writes the changelog and removes the version", () => {
   const root = tempProject({ "PLAN.md": SAMPLE });
   markFeatureComplete(root, "v0.2.0", "Add parser");
   const result = clearVersions(root, "v0.2.0");
-  assert.deepEqual(result.written, ["docs/changelogs/jh-0.2.0.md"]);
+  assert.deepEqual(result.written, ["docs/changelogs/v0.2.0.md"]);
   assert.deepEqual(result.removed, ["0.2.0"]);
   assert.deepEqual(result.remaining_versions, ["0.3.0"]);
   const plan = fs.readFileSync(path.join(root, "PLAN.md"), "utf-8");
   assert.doesNotMatch(plan, /v0\.2\.0/);
   assert.match(plan, /v0\.3\.0/);
-  const changelog = fs.readFileSync(path.join(root, "docs/changelogs/jh-0.2.0.md"), "utf-8");
+  const changelog = fs.readFileSync(path.join(root, "docs/changelogs/v0.2.0.md"), "utf-8");
   assert.match(changelog, /### jh 0\.2\.0/);
   assert.match(changelog, /Read version, feature, and item lines\./);
   const index = fs.readFileSync(path.join(root, "docs/changelogs/index.md"), "utf-8");
   assert.match(index, /<!-- CHANGELOG_LIST -->/);
-  assert.match(index, /- \[0\.2\.0\]\(jh-0\.2\.0\.md\)/);
+  assert.match(index, /- \[0\.2\.0\]\(v0\.2\.0\.md\)/);
 });
 
 check("clearVersions keeps an existing changelog", () => {
   const root = tempProject({
     "PLAN.md": SAMPLE,
-    "docs/changelogs/jh-0.2.0.md": "### jh 0.2.0\n\nHand written.\n",
+    "docs/changelogs/v0.2.0.md": "### jh 0.2.0\n\nHand written.\n",
   });
   markFeatureComplete(root, "v0.2.0", "Add parser");
   const result = clearVersions(root, "v0.2.0");
   assert.deepEqual(result.written, []);
-  assert.deepEqual(result.kept, ["docs/changelogs/jh-0.2.0.md"]);
+  assert.deepEqual(result.kept, ["docs/changelogs/v0.2.0.md"]);
   assert.match(
-    fs.readFileSync(path.join(root, "docs/changelogs/jh-0.2.0.md"), "utf-8"),
+    fs.readFileSync(path.join(root, "docs/changelogs/v0.2.0.md"), "utf-8"),
     /Hand written/,
   );
 });
@@ -214,12 +231,12 @@ check("generateChangelog groups correctness features", () => {
 
 check("writeChangelogIndex sorts versions in descending order", () => {
   const root = tempProject({
-    "docs/changelogs/jh-0.1.0.md": "# old\n",
-    "docs/changelogs/jh-0.2.0.md": "# new\n",
+    "docs/changelogs/v0.1.0.md": "# old\n",
+    "docs/changelogs/v0.2.0.md": "# new\n",
   });
   writeChangelogIndex(root);
   const index = fs.readFileSync(path.join(root, "docs/changelogs/index.md"), "utf-8");
-  assert.ok(index.indexOf("jh-0.2.0.md") < index.indexOf("jh-0.1.0.md"));
+  assert.ok(index.indexOf("v0.2.0.md") < index.indexOf("v0.1.0.md"));
 });
 
 check("parseVersionRange accepts one version and a span", () => {
@@ -232,7 +249,7 @@ check("parseVersionRange accepts one version and a span", () => {
 check("suggestVersionRange moves to the next minor version after a release", () => {
   const root = tempProject({
     "package.json": JSON.stringify({ version: "0.2.0" }),
-    "docs/changelogs/jh-0.2.0.md": "# released\n",
+    "docs/changelogs/v0.2.0.md": "# released\n",
   });
   assert.equal(suggestVersionRange(root).suggested_range, "v0.3.0");
 });
@@ -335,10 +352,10 @@ check("clearVersions writes a changelog for a prerelease", () => {
   const root = tempProject({ "PLAN.md": PRERELEASE });
   markFeatureComplete(root, "v0.2.0-beta.1", "Add prerelease parsing");
   const result = clearVersions(root, "v0.2.0-beta.1");
-  assert.deepEqual(result.written, ["docs/changelogs/jh-0.2.0-beta.1.md"]);
+  assert.deepEqual(result.written, ["docs/changelogs/v0.2.0-beta.1.md"]);
   assert.deepEqual(result.remaining_versions, ["0.2.0"]);
   const index = fs.readFileSync(path.join(root, "docs/changelogs/index.md"), "utf-8");
-  assert.match(index, /jh-0\.2\.0-beta\.1\.md/);
+  assert.match(index, /v0\.2\.0-beta\.1\.md/);
 });
 
 check("suggestVersionRange keeps an unreleased prerelease", () => {
@@ -349,7 +366,7 @@ check("suggestVersionRange keeps an unreleased prerelease", () => {
 check("suggestVersionRange promotes a released prerelease", () => {
   const root = tempProject({
     "package.json": JSON.stringify({ version: "0.2.0-beta.1" }),
-    "docs/changelogs/jh-0.2.0-beta.1.md": "# released\n",
+    "docs/changelogs/v0.2.0-beta.1.md": "# released\n",
   });
   assert.equal(suggestVersionRange(root).suggested_range, "v0.2.0");
 });
@@ -357,7 +374,7 @@ check("suggestVersionRange promotes a released prerelease", () => {
 check("suggestVersionRange moves past a released final release", () => {
   const root = tempProject({
     "package.json": JSON.stringify({ version: "0.2.0" }),
-    "docs/changelogs/jh-0.2.0.md": "# released\n",
+    "docs/changelogs/v0.2.0.md": "# released\n",
   });
   assert.equal(suggestVersionRange(root).suggested_range, "v0.3.0");
 });
@@ -385,12 +402,12 @@ Date: _2026-12-01_
 - Parse.
 `;
 
-const GOOD_INDEX = "# jh Changelogs\n\n<!-- CHANGELOG_LIST -->\n- [0.2.0](jh-0.2.0.md)\n";
+const GOOD_INDEX = "# jh Changelogs\n\n<!-- CHANGELOG_LIST -->\n- [0.2.0](v0.2.0.md)\n";
 
 check("changelogWarnings accepts a generated changelog", () => {
   const plan = parsePlan(COMPLETE_PLAN);
   const root = tempProject({
-    "docs/changelogs/jh-0.2.0.md": generateChangelog(
+    "docs/changelogs/v0.2.0.md": generateChangelog(
       "0.2.0",
       plan.versions[0].features,
       "2026-12-01",
@@ -406,7 +423,7 @@ check("changelogWarnings accepts a generated changelog", () => {
 check("changelogWarnings reports a header and feature mismatch", () => {
   const root = tempProject({
     "PLAN.md": COMPLETE_PLAN,
-    "docs/changelogs/jh-0.2.0.md": "### jh 0.1.9\n\nNo feature here.\n",
+    "docs/changelogs/v0.2.0.md": "### jh 0.1.9\n\nNo feature here.\n",
     "docs/changelogs/index.md": GOOD_INDEX,
   });
   const warnings = auditPlan(root).warnings;
@@ -415,21 +432,58 @@ check("changelogWarnings reports a header and feature mismatch", () => {
   assert.ok(warnings.some((warning) => warning.includes("holds no feature section or list item")));
 });
 
+const DATED_PLAN = parsePlan(COMPLETE_PLAN);
+
+function datedRoot(dateLine: string | null): string {
+  const changelog =
+    `### jh 0.2.0\n\n${dateLine ? `${dateLine}\n\n` : ""}` +
+    "## New Features\n\n### Add parser\n\n- Parse.\n";
+  return tempProject({
+    "docs/changelogs/v0.2.0.md": changelog,
+    "docs/changelogs/index.md": GOOD_INDEX,
+  });
+}
+
+check("changelogWarnings accepts a valid date on or before today", () => {
+  const warnings = changelogWarnings(datedRoot("Date: _2026-12-01_"), DATED_PLAN, "2026-12-03");
+  assert.ok(!warnings.some((warning) => /date/i.test(warning)));
+});
+
+check("changelogWarnings reports a missing date", () => {
+  const warnings = changelogWarnings(datedRoot(null), DATED_PLAN, "2026-12-03");
+  assert.ok(warnings.some((warning) => warning.includes("has no Date line")));
+});
+
+check("changelogWarnings reports a malformed date", () => {
+  const warnings = changelogWarnings(datedRoot("Date: 2026-12-01"), DATED_PLAN, "2026-12-03");
+  assert.ok(warnings.some((warning) => warning.includes("malformed Date")));
+});
+
+check("changelogWarnings reports an impossible date", () => {
+  const warnings = changelogWarnings(datedRoot("Date: _2026-02-30_"), DATED_PLAN, "2026-12-03");
+  assert.ok(warnings.some((warning) => warning.includes("impossible Date")));
+});
+
+check("changelogWarnings reports a date later than today", () => {
+  const warnings = changelogWarnings(datedRoot("Date: _2026-12-04_"), DATED_PLAN, "2026-12-03");
+  assert.ok(warnings.some((warning) => warning.includes("later than today")));
+});
+
 check("changelogWarnings reports index drift in both directions", () => {
   const root = tempProject({
     "PLAN.md": COMPLETE_PLAN,
-    "docs/changelogs/jh-0.2.0.md": GOOD_CHANGELOG,
-    "docs/changelogs/index.md": "# jh Changelogs\n\n- [0.1.0](jh-0.1.0.md)\n",
+    "docs/changelogs/v0.2.0.md": GOOD_CHANGELOG,
+    "docs/changelogs/index.md": "# jh Changelogs\n\n- [0.1.0](v0.1.0.md)\n",
   });
   const warnings = auditPlan(root).warnings;
   assert.ok(warnings.some((warning) => warning.includes("does not link v0.2.0")));
-  assert.ok(warnings.some((warning) => warning.includes("links jh-0.1.0.md, which does not exist")));
+  assert.ok(warnings.some((warning) => warning.includes("links v0.1.0.md, which does not exist")));
 });
 
 check("changelogWarnings reports a missing index", () => {
   const root = tempProject({
     "PLAN.md": COMPLETE_PLAN,
-    "docs/changelogs/jh-0.2.0.md": GOOD_CHANGELOG,
+    "docs/changelogs/v0.2.0.md": GOOD_CHANGELOG,
   });
   assert.ok(auditPlan(root).warnings.some((warning) => warning.includes("index.md is missing")));
 });
@@ -443,8 +497,8 @@ check("auditPlan warns about a changelog for an unfinished version", () => {
   const root = tempProject({
     "PLAN.md":
       "# PLAN\n\n## v0.3.0\n\n### Later work\n\nFiles:\n- edit `src/a.ts`\n\n- [ ] Do it.\n",
-    "docs/changelogs/jh-0.3.0.md": "### jh 0.3.0\n\n### Later work\n\n- Done early.\n",
-    "docs/changelogs/index.md": "# jh Changelogs\n\n- [0.3.0](jh-0.3.0.md)\n",
+    "docs/changelogs/v0.3.0.md": "### jh 0.3.0\n\n### Later work\n\n- Done early.\n",
+    "docs/changelogs/index.md": "# jh Changelogs\n\n- [0.3.0](v0.3.0.md)\n",
   });
   assert.ok(
     auditPlan(root).warnings.some((warning) => warning.includes("still has unchecked item(s)")),
@@ -455,13 +509,108 @@ check("auditPlan warns about a changelog file name without a version", () => {
   const root = tempProject({
     "PLAN.md":
       "# PLAN\n\n## v0.2.0\n\n### Later work\n\nFiles:\n- edit `src/a.ts`\n\n- [ ] Do it.\n",
-    "docs/changelogs/jh-latest.md": "# notes\n",
-    "docs/changelogs/index.md": "# jh Changelogs\n\n- [latest](jh-latest.md)\n",
+    "docs/changelogs/v-latest.md": "# notes\n",
+    "docs/changelogs/index.md": "# jh Changelogs\n\n- [latest](v-latest.md)\n",
   });
   assert.ok(
     auditPlan(root).warnings.some((warning) =>
-      warning.includes("does not follow jh-<version>.md"),
+      warning.includes("does not follow v{version}.md"),
     ),
+  );
+});
+
+check("readChangelogConfig defaults to docs/changelogs and v{version}.md", () => {
+  const root = tempProject({ "PLAN.md": SAMPLE });
+  assert.deepEqual(readChangelogConfig(root), {
+    directory: "docs/changelogs",
+    filename: "v{version}.md",
+  });
+  markFeatureComplete(root, "v0.2.0", "Add parser");
+  assert.deepEqual(clearVersions(root, "v0.2.0").written, ["docs/changelogs/v0.2.0.md"]);
+});
+
+check("clearVersions uses a configured directory and filename", () => {
+  const root = tempProject({
+    "PLAN.md": SAMPLE,
+    ".jh.json": JSON.stringify({
+      changelog: { directory: "releases", filename: "release-{version}.md" },
+    }),
+  });
+  markFeatureComplete(root, "v0.2.0", "Add parser");
+  const result = clearVersions(root, "v0.2.0");
+  assert.deepEqual(result.written, ["releases/release-0.2.0.md"]);
+  const index = fs.readFileSync(path.join(root, "releases/index.md"), "utf-8");
+  assert.match(index, /- \[0\.2\.0\]\(release-0\.2\.0\.md\)/);
+});
+
+check("suggestVersionRange uses the configured changelog path", () => {
+  const root = tempProject({
+    "package.json": JSON.stringify({ version: "0.2.0" }),
+    ".jh.json": JSON.stringify({
+      changelog: { directory: "releases", filename: "release-{version}.md" },
+    }),
+    "releases/release-0.2.0.md": "### jh 0.2.0\n",
+  });
+  assert.equal(suggestVersionRange(root).suggested_range, "v0.3.0");
+});
+
+check("versionSummary uses configured changelog names", () => {
+  const root = tempProject({
+    "package.json": JSON.stringify({ version: "0.2.0" }),
+    ".jh.json": JSON.stringify({ changelog: { filename: "notes-{version}.md" } }),
+    "docs/changelogs/notes-0.1.0.md": "### jh 0.1.0\n",
+  });
+  const summary = versionSummary(root);
+  assert.deepEqual(summary.changelogs, ["0.1.0"]);
+  assert.equal(summary.latest_changelog, "0.1.0");
+});
+
+check("readChangelogConfig rejects an invalid filename", () => {
+  const withConfig = (filename: string) =>
+    tempProject({ ".jh.json": JSON.stringify({ changelog: { filename } }) });
+  assert.throws(() => readChangelogConfig(withConfig("v.md")), /exactly one \{version\}/);
+  assert.throws(
+    () => readChangelogConfig(withConfig("v{version}{version}.md")),
+    /exactly one \{version\}/,
+  );
+  assert.throws(() => readChangelogConfig(withConfig("v{version}.txt")), /Markdown name/);
+});
+
+check("readChangelogConfig rejects a directory outside the workspace", () => {
+  const withConfig = (directory: string) =>
+    tempProject({ ".jh.json": JSON.stringify({ changelog: { directory } }) });
+  assert.throws(() => readChangelogConfig(withConfig("../elsewhere")), /outside the workspace root/);
+  assert.throws(() => readChangelogConfig(withConfig("/tmp/elsewhere")), /outside the workspace root/);
+});
+
+check("changelogWarnings warns to rename a legacy changelog", () => {
+  const root = tempProject({
+    "docs/changelogs/jh-0.2.0.md": GOOD_CHANGELOG,
+    "docs/changelogs/index.md":
+      "# jh Changelogs\n\n<!-- CHANGELOG_LIST -->\n- [0.2.0](jh-0.2.0.md)\n",
+  });
+  const warnings = changelogWarnings(root, parsePlan(COMPLETE_PLAN));
+  assert.ok(
+    warnings.some(
+      (warning) => warning.includes("uses the legacy name") && warning.includes("v0.2.0.md"),
+    ),
+  );
+});
+
+check("clearVersions keeps a legacy changelog unchanged", () => {
+  const root = tempProject({
+    "PLAN.md": SAMPLE,
+    "docs/changelogs/jh-0.2.0.md": "### jh 0.2.0\n\nDate: _2026-12-01_\n\nHand written.\n",
+    "docs/changelogs/index.md":
+      "# jh Changelogs\n\n<!-- CHANGELOG_LIST -->\n- [0.2.0](jh-0.2.0.md)\n",
+  });
+  markFeatureComplete(root, "v0.2.0", "Add parser");
+  const result = clearVersions(root, "v0.2.0");
+  assert.deepEqual(result.written, []);
+  assert.deepEqual(result.kept, ["docs/changelogs/jh-0.2.0.md"]);
+  assert.match(
+    fs.readFileSync(path.join(root, "docs/changelogs/jh-0.2.0.md"), "utf-8"),
+    /Hand written/,
   );
 });
 
@@ -469,10 +618,10 @@ check("versionSummary joins the package, plan, changelog, and suggestion", () =>
   const root = tempProject({
     "package.json": JSON.stringify({ version: "0.2.0" }),
     "PLAN.md": PRERELEASE,
-    "docs/changelogs/jh-0.2.0-beta.1.md": "### jh 0.2.0-beta.1\n\n- Work.\n",
-    "docs/changelogs/jh-0.2.0.md": "### jh 0.2.0\n\n- Work.\n",
+    "docs/changelogs/v0.2.0-beta.1.md": "### jh 0.2.0-beta.1\n\n- Work.\n",
+    "docs/changelogs/v0.2.0.md": "### jh 0.2.0\n\n- Work.\n",
     "docs/changelogs/index.md":
-      "# jh Changelogs\n\n- [0.2.0](jh-0.2.0.md)\n- [0.2.0-beta.1](jh-0.2.0-beta.1.md)\n",
+      "# jh Changelogs\n\n- [0.2.0](v0.2.0.md)\n- [0.2.0-beta.1](v0.2.0-beta.1.md)\n",
   });
   const summary = versionSummary(root);
   assert.equal(summary.package_version, "0.2.0");
@@ -493,6 +642,36 @@ check("versionSummary reports a missing plan", () => {
   assert.equal(summary.next_version, null);
   assert.equal(summary.suggested_range, "v0.1.0");
   assert.ok(summary.issues.some((issue) => issue.includes("No PLAN.md")));
+});
+
+check("versionSummary reports tags with and without a v prefix", () => {
+  const root = gitProject(["0.1.0", "v0.2.0"]);
+  const summary = versionSummary(root);
+  assert.deepEqual(summary.git_tags, ["0.1.0", "v0.2.0"]);
+  assert.equal(summary.package_tag, "v0.2.0");
+  assert.equal(summary.latest_tag, "v0.2.0");
+});
+
+check("versionSummary matches a bare tag to the package version", () => {
+  const root = gitProject(["0.2.0"], "0.2.0");
+  const summary = versionSummary(root);
+  assert.equal(summary.package_tag, "0.2.0");
+  assert.equal(summary.latest_tag, "0.2.0");
+});
+
+check("versionSummary reports no tags in an untagged repository", () => {
+  const summary = versionSummary(gitProject([]));
+  assert.deepEqual(summary.git_tags, []);
+  assert.equal(summary.package_tag, null);
+  assert.equal(summary.latest_tag, null);
+});
+
+check("versionSummary reports no tags outside a git repository", () => {
+  const root = tempProject({ "package.json": JSON.stringify({ version: "0.2.0" }) });
+  const summary = versionSummary(root);
+  assert.deepEqual(summary.git_tags, []);
+  assert.equal(summary.package_tag, null);
+  assert.equal(summary.latest_tag, null);
 });
 
 console.log(`Status: ${passed} plan tests passed.`);

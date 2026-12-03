@@ -186,7 +186,7 @@ async function run(): Promise<void> {
   assert.equal(clear.result.structuredContent.success, true);
   assert.match(
     fs.readFileSync(
-      path.join(project, "docs/changelogs/jh-0.1.0-beta.1.md"),
+      path.join(project, "docs/changelogs/v0.1.0-beta.1.md"),
       "utf-8",
     ),
     /### jh 0\.1\.0-beta\.1/,

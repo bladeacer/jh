@@ -3,7 +3,7 @@ name: jh
 license: Apache-2.0
 metadata:
   author: bladeacer
-  version: "0.3.0"
+  version: "0.4.0"
 description: "Plan first, then implement. Writes one versioned PLAN.md with
   checkbox items and file-level intent, implements only planned work, checks
   the code, and clears completed versions into changelogs."
@@ -137,7 +137,7 @@ Files:
 - delete `src/legacy-changelog.ts`
 - move `src/templates/old.md` -> `src/templates/current.md`
 
-- [ ] Write `docs/changelogs/jh-0.3.0.md`.
+- [ ] Write `docs/changelogs/v0.3.0.md`.
 - [ ] Update `docs/changelogs/index.md`.
 ```
 
@@ -157,6 +157,28 @@ Rules:
 
 The `Files:` block is the contract for `/jh:impl`. A feature without file
 entries is incomplete. A feature without items is incomplete.
+
+## Configuration
+
+An optional `.jh.json` in the workspace root sets the changelog location.
+
+```json
+{
+  "changelog": {
+    "directory": "docs/changelogs",
+    "filename": "v{version}.md"
+  }
+}
+```
+
+- `changelog.directory` is a path inside the workspace root. The default is
+  `docs/changelogs`.
+- `changelog.filename` is a Markdown name with one `{version}` placeholder.
+  The default is `v{version}.md`.
+- Each command refuses a template without one `{version}`, a name that is not
+  Markdown, or a directory outside the workspace root.
+- A legacy `jh-<version>.md` file is still read. `/jh:check` warns to rename it
+  to the configured name.
 
 ## /jh:plan
 
@@ -219,9 +241,10 @@ Check the plan and the code.
    - A malformed version, feature, checkbox, or file entry.
    - A feature with no file entry or no checkbox item.
 2. Report warnings for the changelog of each completed version: a missing
-   file, a header that names another version, a missing feature heading, and
-   a file with no feature section or list item. Report index drift in both
-   directions, a changelog that belongs to an unfinished version, and a
+   file, a header that names another version, a missing feature heading, a
+   file with no feature section or list item, and a Date line that is
+   missing, malformed, impossible, or later than today. Report index drift in
+   both directions, a changelog that belongs to an unfinished version, and a
    package version that is ahead of the plan.
 3. Run the quality gate: format, lint, test, and build. Use the Tooling Ladder
    that follows. A step with no command is `skipped`. A step after a failure is
@@ -241,9 +264,10 @@ plan.
 
 - The action refuses a version with an unchecked item. Do not remove planned
   work.
-- The action writes `docs/changelogs/jh-<version>.md` when the file does not
+- The action writes `docs/changelogs/v<version>.md` when the file does not
   exist. The file name keeps a prerelease suffix, such as
-  `jh-0.2.0-beta.1.md`. It keeps an existing changelog unchanged.
+  `v0.2.0-beta.1.md`. It keeps an existing changelog unchanged.
+- A legacy `jh-<version>.md` file stays usable. `/jh:check` warns to rename it.
 - The action updates `docs/changelogs/index.md`.
 - The action removes the version section from `PLAN.md`.
 - The action does not change the version in `package.json`. The release step
@@ -263,6 +287,8 @@ Report the version state. The command writes no file.
   pending counts, the completed and pending versions, and the next version
   to implement.
 - It lists the changelog versions and the latest changelog.
+- It lists the local git tags, the tag that matches the package version, and
+  the latest tag. A tag matches with or without the `v` prefix.
 - It reports the suggested next range and the basis for the suggestion.
 - It reports the plan issues and warnings.
 

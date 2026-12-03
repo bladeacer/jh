@@ -66,9 +66,13 @@ jh uses its own protocol.
 - Implement only the planned items. Put a new request in a later version.
 - Mark an item done only when its code and check pass.
 - When a version is complete, run `/jh:clear`. It writes
-  `docs/changelogs/jh-<version>.md`, updates the index, and removes the
-  version from `PLAN.md`.
+  `docs/changelogs/v<version>.md`, updates the index, and removes the version
+  from `PLAN.md`.
 - Do not keep a completed version in `PLAN.md`.
+
+jh reads `changelog.directory` and `changelog.filename` from `.jh.json`. The
+defaults are `docs/changelogs` and `v{version}.md`. A legacy
+`jh-<version>.md` file stays usable, but `/jh:check` warns to rename it.
 
 A small change can use the commands directly. For a multi-version change,
 write the plan first.

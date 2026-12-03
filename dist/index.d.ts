@@ -97,6 +97,19 @@ export declare function markFeatureComplete(root: string, versionFilter: string,
     marked: string[];
     remaining: number;
 };
+/** The directory and filename template of a project's versioned changelogs. */
+export interface ChangelogConfig {
+    directory: string;
+    filename: string;
+}
+/**
+ * Read `.jh.json` and return the changelog directory and filename template.
+ *
+ * A missing file or field uses `docs/changelogs` and `v{version}.md`. The
+ * directory must stay inside the workspace root. The filename must be a
+ * Markdown name that holds exactly one `{version}` placeholder.
+ */
+export declare function readChangelogConfig(root: string): ChangelogConfig;
 /** Generate changelog text from the checked plan features of one version. */
 export declare function generateChangelog(version: string, features: PlanFeature[], date?: string): string;
 /** Rewrite the changelog index from every versioned changelog file. */
@@ -121,11 +134,14 @@ export declare function clearVersions(root: string, versionFilter?: string, dryR
 /**
  * Check the changelog directory against the plan and the index.
  *
- * The check covers the changelog header, the feature headings of a
- * completed version, empty changelogs, a version that still has a changelog
- * while unfinished, and index drift in both directions.
+ * The check covers the changelog header, its Date line, the feature headings
+ * of a completed version, empty changelogs, a version that still has a
+ * changelog while unfinished, and index drift in both directions. It uses the
+ * configured directory and filename, and warns when a legacy
+ * `jh-<version>.md` file needs a rename. The caller can pass `today` as
+ * `YYYY-MM-DD` to make the future-date check repeatable.
  */
-export declare function changelogWarnings(root: string, plan: ParsedPlan): string[];
+export declare function changelogWarnings(root: string, plan: ParsedPlan, today?: string): string[];
 export interface PlanAudit {
     plan_file: string | null;
     plan_files: string[];
@@ -141,6 +157,8 @@ export interface PlanAudit {
 }
 /** Check one project plan for structure, freshness, and changelog coverage. */
 export declare function auditPlan(root: string): PlanAudit;
+/** List the local git tags of a workspace, or an empty list outside a repository. */
+export declare function readGitTags(root: string): string[];
 /** Suggest the next version that a new plan must cover. */
 export declare function suggestVersionRange(root: string): {
     current_version: string;
@@ -158,6 +176,9 @@ export interface VersionSummary {
     next_version: string | null;
     changelogs: string[];
     latest_changelog: string | null;
+    git_tags: string[];
+    package_tag: string | null;
+    latest_tag: string | null;
     suggested_range: string;
     basis: string;
     issues: string[];

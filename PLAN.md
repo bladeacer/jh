@@ -1,63 +1,5 @@
 # PLAN
 
-## v0.4.0
-
-### Tighten the protocol defaults
-
-Files:
-- edit `SKILL.md`
-- edit `README.md`
-- edit `src/index.ts`
-- edit `scripts/test-plan.ts`
-- edit `scripts/test-connection.ts`
-
-- [x] State that a prompt with plan details plans first and asks before `/jh:impl`.
-- [x] Limit one `/jh:impl` call to one version unless the user asks for more.
-- [x] Make the `plan` tool `next_action` ask the user to approve `/jh:impl`.
-- [x] Test that a no-argument selection uses one version only.
-- [x] Assert the approval guidance in the MCP integration test.
-
-### Check changelog dates
-
-Files:
-- edit `src/index.ts`
-- edit `scripts/test-plan.ts`
-- edit `SKILL.md`
-- edit `README.md`
-
-- [ ] Read `Date: _YYYY-MM-DD_` from each changelog of a completed version.
-- [ ] Warn when the date is missing, malformed, impossible, or later than today.
-- [ ] Add an optional `today` argument to `changelogWarnings`.
-- [ ] Test a valid date and each warning case.
-- [ ] Document the date check in `/jh:check` and the README.
-
-### Report release tags in the version summary
-
-Files:
-- edit `src/index.ts`
-- edit `scripts/test-plan.ts`
-- edit `SKILL.md`
-- edit `README.md`
-
-- [ ] Read local git tags, and return no tags outside a git repository.
-- [ ] Add `git_tags`, `package_tag`, and `latest_tag` to `VersionSummary`.
-- [ ] Match a tag to a version with or without the `v` prefix.
-- [ ] Test a tagged repository, an untagged repository, and a non-repository directory.
-- [ ] Document the tag fields in `/jh:version` and the README.
-
-### Release 0.4.0
-
-Files:
-- edit `package.json`
-- edit `src/index.ts`
-- edit `SKILL.md`
-- edit `dist/index.js`
-- edit `dist/index.d.ts`
-
-- [ ] Set version 0.4.0 in the manifest, the server, and the skill.
-- [ ] Rebuild the bundle and the declaration file.
-- [ ] Run `make test` with the complete version.
-
 ## v0.5.0
 
 ### Configure changelog naming and location
@@ -75,17 +17,17 @@ Files:
 - move `docs/changelogs/jh-0.4.0.md` -> `docs/changelogs/v0.4.0.md`
 - edit `docs/changelogs/index.md`
 
-- [ ] Read `changelog.directory` and `changelog.filename` from `.jh.json`.
-- [ ] Default to `docs/changelogs` and `v{version}.md`.
-- [ ] Reject a template without one `{version}` or a non-Markdown name.
-- [ ] Reject a changelog path outside the workspace root.
-- [ ] Use the configured path in `clear`, `auditPlan`, `suggestVersionRange`, and `versionSummary`.
-- [ ] Keep a legacy `jh-<version>.md` usable, and warn to rename it.
-- [ ] Build the index from the configured file names.
-- [ ] Test the default name, a custom directory, a custom filename, and an invalid config.
-- [ ] Test a legacy changelog name.
-- [ ] Rename each `jh-<version>.md` changelog, then update the index links.
-- [ ] Document the config and the default name in `SKILL.md` and `AGENTS.md`.
+- [x] Read `changelog.directory` and `changelog.filename` from `.jh.json`.
+- [x] Default to `docs/changelogs` and `v{version}.md`.
+- [x] Reject a template without one `{version}` or a non-Markdown name.
+- [x] Reject a changelog path outside the workspace root.
+- [x] Use the configured path in `clear`, `auditPlan`, `suggestVersionRange`, and `versionSummary`.
+- [x] Keep a legacy `jh-<version>.md` usable, and warn to rename it.
+- [x] Build the index from the configured file names.
+- [x] Test the default name, a custom directory, a custom filename, and an invalid config.
+- [x] Test a legacy changelog name.
+- [x] Rename each `jh-<version>.md` changelog, then update the index links.
+- [x] Document the config and the default name in `SKILL.md` and `AGENTS.md`.
 
 ### Accept compact prerelease suffixes
 
