@@ -757,4 +757,16 @@ check("versionSummary accepts an empty plan and suggests a range", () => {
   assert.equal(summary.suggested_range, "v0.3.0");
 });
 
+check("release workflow links the changelog in the release notes", () => {
+  const workflow = fs.readFileSync(
+    path.join(process.cwd(), ".github", "workflows", "release.yml"),
+    "utf-8",
+  );
+  const url =
+    'notes="Changelog: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/main/docs/changelogs/${tag}.md"';
+  assert.ok(workflow.includes(url), "the notes link the changelog");
+  assert.ok(workflow.includes('--notes="$notes"'), "release create uses the notes");
+  assert.ok(!workflow.includes("--generate-notes"), "generate-notes is removed");
+});
+
 console.log(`Status: ${passed} plan tests passed.`);

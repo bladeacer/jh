@@ -6,7 +6,10 @@ versioned `PLAN.md` per project. Each feature names the files it changes and
 lists checkbox items. The agent implements only those items, runs the project
 checks, and clears a finished version into a changelog.
 
-> "Plan. Implement. Check. Clear."
+It will suggest on versioning/scoping of features so that the skill is not
+rigid for the sake of it.
+
+> "Ask. Plan. Implement. Check. Clear."
 
 That is all this skill focuses on doing.
 
@@ -23,7 +26,7 @@ harness:
 | DeepSeek Harness | `dsh tui`, then use `/jh` |
 | Claude Code | `claude`, then use `/jh` |
 | Hermes | `hermes`, then use `/jh` |
-| OpenCode | `opencode`, then use `/jh` |
+| OpenCode v1 or v2 | `opencode`, then use `/jh` |
 | Pi | `pi`, then use `/skill:jh` |
 
 Then ask: `Plan a feature that adds a parser.` jh writes `PLAN.md` and asks
@@ -35,51 +38,87 @@ For other install options, see [Installation](#installation).
 
 ## Installation
 
-### GitHub Releases (Recommended)
+Install the skill, the MCP server, or both. After any install, follow
+[Harness setup](#harness-setup).
 
-Download the latest release from the
-[releases page](https://github.com/bladeacer/jh/releases). Each release bundles
-`dist/index.js`, `dist/index.d.ts`, `SKILL.md`, `LICENSE`, `README.md`, and
-`CREDITS.md`. Set the path to `dist/index.js` in your agent config. No install
-or build is needed.
+### Skill
 
-### Bare skill
+- **npx:** `npx skills add bladeacer/jh` needs Node.js 22.20 or newer. It
+  writes `.agents/skills/jh/` and links the agents it finds. Use `-a` to pick
+  agents; DeepSeek Harness needs a manual copy.
+- **Release:** Save `SKILL.md` from the
+  [releases page](https://github.com/bladeacer/jh/releases) as
+  `.agents/skills/jh/SKILL.md`.
 
-Run `npx skills add bladeacer/jh`, then use `/jh`. Or load a local `SKILL.md`
-with one of the harness actions in [Quick start](#quick-start).
+### MCP server
 
-### MCP server setup
+- **Release:** Download the bundle from the releases page. No build is needed.
+- **Source:** `git clone --depth 1 https://github.com/bladeacer/jh`, then
+  `cd jh && pnpm install && pnpm run build`.
 
-Build the server before you register it:
-
-```bash
-git clone --depth 1 https://github.com/bladeacer/jh
-cd jh && pnpm install && pnpm run build
-```
-
-Register the built server with your harness. See [Harness setup](#harness-setup)
-for the config file and shape for each harness. Set `JH_WORKSPACE` to point the
-server at a different project root. Every path-taking tool also accepts `path`
-(default `.`).
+Set `JH_WORKSPACE` for another project root. Every tool also accepts `path`.
+Register the absolute path to `dist/index.js` as shown below.
 
 ### Harness setup
 
-Copy `SKILL.md` to the skill directory below. Use `jh` as the skill folder
-name. Register the MCP server with the config file for the same harness.
-Replace `/absolute/path/to/jh/dist/index.js` with the real path.
+Use `.agents/skills/jh/SKILL.md` as the shared skill file. OpenCode, Hermes,
+Pi, and DeepSeek Harness read it. Claude Code needs a copy or symlink in
+`.claude/skills/jh/`. Replace `<path>` with the absolute path to `dist/index.js`.
 
-| Harness | Skill file | MCP config | Invoke |
+| Harness | Native skill file | MCP config | Invoke |
 | --- | --- | --- | --- |
 | DeepSeek Harness | `.dsh/skills/jh/SKILL.md` | Cordis patch YAML | `/jh` |
 | Claude Code | `.claude/skills/jh/SKILL.md` | `.mcp.json` | `/jh` |
 | Hermes | `.hermes/skills/jh/SKILL.md` | `~/.hermes/config.yaml` | `/jh` |
-| OpenCode | `.opencode/skills/jh/SKILL.md` | `opencode.jsonc` | `/jh` |
+| OpenCode v1 | `.opencode/skill/jh/SKILL.md` | `opencode.jsonc` | `/jh` |
+| OpenCode v2 | `.opencode/skills/jh/SKILL.md` | `opencode.jsonc` | `/jh` |
 | Pi | `.pi/skills/jh/SKILL.md` | `.pi/mcp.json` | `/skill:jh` |
 
-#### DeepSeek Harness
+**Claude Code** - `.mcp.json`; approve the project server once:
 
-Start the harness with `dsh tui`, or run `npx @deepseek-ai/dsh web` and select
-the project in the web UI. Add one client plugin entry to a Cordis patch YAML:
+```json
+{"mcpServers":{"jh":{"type":"stdio","command":"node","args":["<path>"]}}}
+```
+
+CLI: `claude mcp add --scope project jh -- node <path>`.
+
+**Hermes** - `~/.hermes/config.yaml`; run `hermes skills trust` once:
+
+```yaml
+mcp_servers:
+  jh:
+    command: node
+    args: ["<path>"]
+```
+
+CLI: `hermes mcp add jh --command node --args <path>`. Put `--args` last.
+
+**OpenCode v2** - `opencode.jsonc` or `.opencode/opencode.jsonc`:
+
+```jsonc
+{"$schema":"https://opencode.ai/config.json","mcp":{"servers":{"jh":{"type":"local","command":["node","<path>"]}}}}
+```
+
+**OpenCode v1** - same files; the server name sits directly under `mcp`:
+
+```jsonc
+{"$schema":"https://opencode.ai/config.json","mcp":{"jh":{"type":"local","command":["node","<path>"],"enabled":true}}}
+```
+
+Both versions: `opencode mcp add jh -- node <path>`. V2 writes the project
+config; non-interactive V1 writes the global config. V2 reads the plural skill
+folder; early V1 reads the singular folder. Later V1 builds read both.
+
+**Pi** - `.pi/mcp.json`; trust the project first:
+
+```json
+{"mcpServers":{"jh":{"command":"node","args":["<path>"]}}}
+```
+
+CLI: `pi mcp add -l jh -- node <path>`. Load the skill with `/skill:jh`.
+
+**DeepSeek Harness** - start with `dsh tui` or `npx @deepseek-ai/dsh web`.
+Add one client plugin entry to a Cordis patch YAML:
 
 ```yaml
 - insert:
@@ -89,86 +128,8 @@ the project in the web UI. Add one client plugin entry to a Cordis patch YAML:
         serverName: jh
         transport: stdio
         command: node
-        args: ["/absolute/path/to/jh/dist/index.js"]
+        args: ["<path>"]
 ```
-
-#### Claude Code
-
-Run `claude` in the project. The skill folder must hold `SKILL.md`. Approve
-the project server once after you add `.mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "jh": {
-      "type": "stdio",
-      "command": "node",
-      "args": ["/absolute/path/to/jh/dist/index.js"]
-    }
-  }
-}
-```
-
-Restart the session after you edit the config. The CLI form is
-`claude mcp add --scope project jh -- node /absolute/path/to/jh/dist/index.js`.
-
-#### Hermes
-
-Run `hermes` in the project. Trust the project skills once with
-`hermes skills trust`. Add this block to `~/.hermes/config.yaml`:
-
-```yaml
-mcp_servers:
-  jh:
-    command: node
-    args: ["/absolute/path/to/jh/dist/index.js"]
-```
-
-The CLI form is
-`hermes mcp add jh --command node --args /absolute/path/to/jh/dist/index.js`.
-Put `--args` last. Check the server with `hermes mcp list`.
-
-#### OpenCode
-
-Run `opencode` in the project. OpenCode v2 reads `opencode.jsonc` at the
-project root. Use `mcp.servers` and one command array:
-
-```jsonc
-{
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
-    "servers": {
-      "jh": {
-        "type": "local",
-        "command": ["node", "/absolute/path/to/jh/dist/index.js"]
-      }
-    }
-  }
-}
-```
-
-OpenCode v1 puts servers directly under `mcp` and uses `command` with `args`.
-Use the form that matches your installed version.
-
-#### Pi
-
-Run `pi` in the project and trust the project. Add this block to
-`.pi/mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "jh": {
-      "command": "node",
-      "args": ["/absolute/path/to/jh/dist/index.js"]
-    }
-  }
-}
-```
-
-The CLI form is
-`pi mcp add -l jh -- node /absolute/path/to/jh/dist/index.js`. Load the skill
-with `/skill:jh`.
 
 ## Commands
 
