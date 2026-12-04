@@ -7,9 +7,12 @@ lists checkbox items. The agent implements only those items, runs the project
 checks, and clears a finished version into a changelog.
 
 It will suggest on versioning/scoping of features so that the skill is not
-rigid for the sake of it.
+rigid for the mere sake of it. It gives your sensible defaults, discourages
+scope creep and cognitive hand-off to the stochastic parrot. Architectural
+decisions belongs to humans, as it has and will be. You cannot maintain a
+codebase you do not understand, so jh helps you not fall into AI psychosis.
 
-> "Ask. Plan. Implement. Check. Clear."
+> "Suggest. Plan. Implement. Check. Clear."
 
 That is all this skill focuses on doing.
 
