@@ -166,23 +166,27 @@ entries is incomplete. A feature without items is incomplete.
 
 ## Configuration
 
-An optional `.jh.json` in the workspace root sets the changelog location.
+An optional `.jh.toml` in the workspace root holds the settings.
 
-```json
-{
-  "changelog": {
-    "directory": "docs/changelogs",
-    "filename": "v{version}.md"
-  }
-}
+```toml
+[changelog]
+directory = "docs/changelogs"
+filename = "v{version}.md"
+
+[commit]
+scopes = ["config", "impl", "tests", "docs", "ci", "deps", "release"]
 ```
 
 - `changelog.directory` is a path inside the workspace root. The default is
   `docs/changelogs`.
 - `changelog.filename` is a Markdown name with one `{version}` placeholder.
   The default is `v{version}.md`.
-- Each command refuses a template without one `{version}`, a name that is not
-  Markdown, or a directory outside the workspace root.
+- `commit.scopes` lists the component scopes that commit suggestions may use.
+  The default list is `config`, `impl`, `tests`, `docs`, `ci`, `deps`, and
+  `release`. These names are language neutral.
+- Each command refuses a malformed `.jh.toml`, a template without one
+  `{version}`, a name that is not Markdown, or a directory outside the
+  workspace root.
 - A legacy `jh-<version>.md` file is still read. `/jh:check` warns to rename it
   to the configured name.
 

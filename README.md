@@ -198,21 +198,23 @@ before it writes `PLAN.md`.
 
 ## Configuration
 
-Add an optional `.jh.json` to set the changelog location:
+Add an optional `.jh.toml` to set the changelog location and the component
+scopes for commit messages:
 
-```json
-{
-  "changelog": {
-    "directory": "docs/changelogs",
-    "filename": "v{version}.md"
-  }
-}
+```toml
+[changelog]
+directory = "docs/changelogs"
+filename = "v{version}.md"
+
+[commit]
+scopes = ["config", "impl", "tests", "docs", "ci", "deps", "release"]
 ```
 
 The defaults are `docs/changelogs` and `v{version}.md`. The directory must
 stay inside the project root. The filename must be a Markdown name with one
-`{version}` placeholder. A legacy `jh-<version>.md` file is still read, but
-`/jh:check` tells you to rename it.
+`{version}` placeholder. The default scopes are `config`, `impl`, `tests`,
+`docs`, `ci`, `deps`, and `release`. A legacy `jh-<version>.md` file is still
+read, but `/jh:check` tells you to rename it. jh no longer reads `.jh.json`.
 
 ## Troubleshooting
 

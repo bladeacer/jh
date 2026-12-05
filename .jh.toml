@@ -1,0 +1,9 @@
+# Optional jh configuration. The values below are the defaults.
+
+[changelog]
+directory = "docs/changelogs"
+filename = "v{version}.md"
+
+[commit]
+# Language-neutral component scopes for suggested commit messages.
+scopes = ["config", "impl", "tests", "docs", "ci", "deps", "release"]

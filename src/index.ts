@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { parse as parseToml } from "smol-toml";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -606,20 +607,22 @@ function escapeRegExp(text: string): string {
 }
 
 /**
- * Read `.jh.json` and return the changelog directory and filename template.
+ * Read `.jh.toml` and return the changelog directory and filename template.
  *
- * A missing file or field uses `docs/changelogs` and `v{version}.md`. The
- * directory must stay inside the workspace root. The filename must be a
- * Markdown name that holds exactly one `{version}` placeholder.
+ * The `[changelog]` table holds `directory` and `filename`. A missing file or
+ * field uses `docs/changelogs` and `v{version}.md`. The directory must stay
+ * inside the workspace root. The filename must be a Markdown name that holds
+ * exactly one `{version}` placeholder. A malformed file throws an error that
+ * names `.jh.toml`.
  */
 export function readChangelogConfig(root: string): ChangelogConfig {
-  const configPath = path.join(root, ".jh.json");
+  const configPath = path.join(root, ".jh.toml");
   let raw: unknown = {};
   if (fs.existsSync(configPath)) {
     try {
-      raw = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+      raw = parseToml(fs.readFileSync(configPath, "utf-8"));
     } catch (error) {
-      throw new Error(`Cannot parse .jh.json: ${messageOf(error)}`);
+      throw new Error(`Cannot parse .jh.toml: ${messageOf(error)}`);
     }
   }
   const top = isRecord(raw) ? raw : {};

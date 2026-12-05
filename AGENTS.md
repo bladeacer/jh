@@ -20,7 +20,9 @@ file. `dist/index.js` is the tracked bundle.
 
 Use the canonical command names `/jh:plan`, `/jh:impl`, `/jh:check`,
 `/jh:clear`, and `/jh:version`. The MCP tools use the same names without the
-`/jh:` prefix. Changelogs use `docs/changelogs/v<version>.md` by default.
+`/jh:` prefix. Changelogs use `docs/changelogs/v<version>.md` by default. An
+optional `.jh.toml` sets the changelog paths and the component scopes for
+commit messages.
 
 ## Documentation Style
 
@@ -78,9 +80,10 @@ jh uses its own protocol.
   from `PLAN.md`.
 - Do not keep a completed version in `PLAN.md`.
 
-jh reads `changelog.directory` and `changelog.filename` from `.jh.json`. The
-defaults are `docs/changelogs` and `v{version}.md`. A legacy
-`jh-<version>.md` file stays usable, but `/jh:check` warns to rename it.
+jh reads `changelog.directory` and `changelog.filename` from `.jh.toml`. The
+defaults are `docs/changelogs` and `v{version}.md`. The `[commit]` table holds
+the component scopes. A legacy `jh-<version>.md` file stays usable, but
+`/jh:check` warns to rename it.
 
 A small change can use the commands directly. For a multi-version change,
 write the plan first.

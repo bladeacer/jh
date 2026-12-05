@@ -532,9 +532,7 @@ check("readChangelogConfig defaults to docs/changelogs and v{version}.md", () =>
 check("clearVersions uses a configured directory and filename", () => {
   const root = tempProject({
     "PLAN.md": SAMPLE,
-    ".jh.json": JSON.stringify({
-      changelog: { directory: "releases", filename: "release-{version}.md" },
-    }),
+    ".jh.toml": '[changelog]\ndirectory = "releases"\nfilename = "release-{version}.md"\n',
   });
   markFeatureComplete(root, "v0.2.0", "Add parser");
   const result = clearVersions(root, "v0.2.0");
@@ -546,9 +544,7 @@ check("clearVersions uses a configured directory and filename", () => {
 check("suggestVersionRange uses the configured changelog path", () => {
   const root = tempProject({
     "package.json": JSON.stringify({ version: "0.2.0" }),
-    ".jh.json": JSON.stringify({
-      changelog: { directory: "releases", filename: "release-{version}.md" },
-    }),
+    ".jh.toml": '[changelog]\ndirectory = "releases"\nfilename = "release-{version}.md"\n',
     "releases/release-0.2.0.md": "### jh 0.2.0\n",
   });
   assert.equal(suggestVersionRange(root).suggested_range, "v0.3.0");
@@ -557,7 +553,7 @@ check("suggestVersionRange uses the configured changelog path", () => {
 check("versionSummary uses configured changelog names", () => {
   const root = tempProject({
     "package.json": JSON.stringify({ version: "0.2.0" }),
-    ".jh.json": JSON.stringify({ changelog: { filename: "notes-{version}.md" } }),
+    ".jh.toml": '[changelog]\nfilename = "notes-{version}.md"\n',
     "docs/changelogs/notes-0.1.0.md": "### jh 0.1.0\n",
   });
   const summary = versionSummary(root);
@@ -567,7 +563,7 @@ check("versionSummary uses configured changelog names", () => {
 
 check("readChangelogConfig rejects an invalid filename", () => {
   const withConfig = (filename: string) =>
-    tempProject({ ".jh.json": JSON.stringify({ changelog: { filename } }) });
+    tempProject({ ".jh.toml": `[changelog]\nfilename = "${filename}"\n` });
   assert.throws(() => readChangelogConfig(withConfig("v.md")), /exactly one \{version\}/);
   assert.throws(
     () => readChangelogConfig(withConfig("v{version}{version}.md")),
@@ -578,9 +574,24 @@ check("readChangelogConfig rejects an invalid filename", () => {
 
 check("readChangelogConfig rejects a directory outside the workspace", () => {
   const withConfig = (directory: string) =>
-    tempProject({ ".jh.json": JSON.stringify({ changelog: { directory } }) });
+    tempProject({ ".jh.toml": `[changelog]\ndirectory = "${directory}"\n` });
   assert.throws(() => readChangelogConfig(withConfig("../elsewhere")), /outside the workspace root/);
   assert.throws(() => readChangelogConfig(withConfig("/tmp/elsewhere")), /outside the workspace root/);
+});
+
+check("readChangelogConfig reports a malformed .jh.toml", () => {
+  const root = tempProject({ ".jh.toml": "[changelog\ndirectory = broken\n" });
+  assert.throws(() => readChangelogConfig(root), /Cannot parse \.jh\.toml:/);
+});
+
+check("readChangelogConfig ignores a legacy .jh.json", () => {
+  const root = tempProject({
+    ".jh.json": JSON.stringify({ changelog: { directory: "releases" } }),
+  });
+  assert.deepEqual(readChangelogConfig(root), {
+    directory: "docs/changelogs",
+    filename: "v{version}.md",
+  });
 });
 
 check("changelogWarnings warns to rename a legacy changelog", () => {

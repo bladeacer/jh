@@ -12,12 +12,12 @@ Files:
 - edit `AGENTS.md`
 - create `.jh.toml`
 
-- [ ] Read changelog settings from `.jh.toml` and drop `.jh.json` support.
-- [ ] Define language-agnostic default scope names in `.jh.toml`.
-- [ ] Add a TOML parser dependency and update the lockfile.
-- [ ] Convert the config tests and add a malformed-file test.
-- [ ] Update the protocol, README, and AGENTS.md examples.
-- [ ] Add a sample `.jh.toml` in the project root.
+- [x] Read changelog settings from `.jh.toml` and drop `.jh.json` support.
+- [x] Define language-agnostic default scope names in `.jh.toml`.
+- [x] Add a TOML parser dependency and update the lockfile.
+- [x] Convert the config tests and add a malformed-file test.
+- [x] Update the protocol, README, and AGENTS.md examples.
+- [x] Add a sample `.jh.toml` in the project root.
 
 ### feat(tooling): Add a fallback for unknown languages
 
