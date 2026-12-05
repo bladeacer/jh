@@ -36,8 +36,8 @@ Files:
 - edit `SKILL.md`
 - edit `README.md`
 
-- [ ] Replace Git-only wording with VCS-neutral wording.
-- [ ] Name jj, Mercurial, Subversion, and Fossil as supported systems.
+- [x] Replace Git-only wording with VCS-neutral wording.
+- [x] Name jj, Mercurial, Subversion, and Fossil as supported systems.
 
 ### feat(check): Delegate the quality gate to lccst
 

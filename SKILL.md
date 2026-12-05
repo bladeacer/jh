@@ -297,8 +297,12 @@ Report the version state. The command writes no file.
   pending counts, the completed and pending versions, and the next version
   to implement.
 - It lists the changelog versions and the latest changelog.
-- It lists the local git tags, the tag that matches the package version, and
-  the latest tag. A tag matches with or without the `v` prefix.
+- It lists the local tags from the workspace VCS, the tag that matches the
+  package version, and the latest tag. A tag matches with or without the `v`
+  prefix.
+- The supported systems are Git, jj, Mercurial, Subversion, and Fossil. jh
+  reads tags from the detected system. When no system is detected, jh reports
+  no tags.
 - It reports the suggested next range and the basis for the suggestion.
 - It reports the plan issues and warnings.
 

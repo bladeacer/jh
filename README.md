@@ -153,6 +153,12 @@ false` and `payload.error`.
 items done. `runChecks: false` audits the plan only. `dryRun` previews a
 command without writing files.
 
+## Version control systems
+
+`/jh:version` reads tags from the workspace VCS. The supported systems are Git,
+jj, Mercurial, Subversion, and Fossil. A tag matches with or without the `v`
+prefix. When no system is detected, jh reports no tags.
+
 ## Worked example
 
 1. You ask: `Plan a parser for v0.2.0.`
