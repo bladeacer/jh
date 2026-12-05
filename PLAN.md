@@ -26,9 +26,9 @@ Files:
 - edit `src/index.ts`
 - edit `scripts/test-plan.ts`
 
-- [ ] Describe a manifest and lockfile fallback for unknown languages.
-- [ ] Resolve a command from a lockfile when no runner or manifest matches.
-- [ ] Test the fallback with a manifest outside the known list.
+- [x] Describe a manifest and lockfile fallback for unknown languages.
+- [x] Resolve a command from a lockfile when no runner or manifest matches.
+- [x] Test the fallback with a manifest outside the known list.
 
 ### docs(protocol): Make version and tag checks VCS neutral
 

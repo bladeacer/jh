@@ -1319,6 +1319,123 @@ function detectManifest(root: string): ManifestInfo | null {
   return null;
 }
 
+interface LockfileInfo {
+  lockfile: string;
+  commands: Partial<Record<ProjectStep, string[]>>;
+}
+
+const LOCKFILE_PRIORITY: LockfileInfo[] = [
+  {
+    lockfile: "Cargo.lock",
+    commands: {
+      test: ["cargo", "test"],
+      format: ["cargo", "fmt"],
+      lint: ["cargo", "clippy"],
+      build: ["cargo", "build"],
+    },
+  },
+  {
+    lockfile: "go.sum",
+    commands: {
+      test: ["go", "test", "./..."],
+      format: ["gofmt", "-l", "."],
+      lint: ["go", "vet", "./..."],
+      build: ["go", "build", "./..."],
+    },
+  },
+  {
+    lockfile: "pnpm-lock.yaml",
+    commands: {
+      test: ["pnpm", "test"],
+      format: ["pnpm", "run", "format"],
+      lint: ["pnpm", "run", "lint"],
+      build: ["pnpm", "run", "build"],
+    },
+  },
+  {
+    lockfile: "package-lock.json",
+    commands: {
+      test: ["npm", "test"],
+      format: ["npm", "run", "format"],
+      lint: ["npm", "run", "lint"],
+      build: ["npm", "run", "build"],
+    },
+  },
+  {
+    lockfile: "yarn.lock",
+    commands: {
+      test: ["yarn", "test"],
+      format: ["yarn", "format"],
+      lint: ["yarn", "lint"],
+      build: ["yarn", "build"],
+    },
+  },
+  {
+    lockfile: "bun.lock",
+    commands: {
+      test: ["bun", "test"],
+      format: ["bun", "run", "format"],
+      lint: ["bun", "run", "lint"],
+      build: ["bun", "run", "build"],
+    },
+  },
+  {
+    lockfile: "uv.lock",
+    commands: {
+      test: ["uv", "run", "pytest"],
+      format: ["uv", "run", "ruff", "format"],
+      lint: ["uv", "run", "ruff", "check"],
+    },
+  },
+  {
+    lockfile: "poetry.lock",
+    commands: {
+      test: ["poetry", "run", "pytest"],
+      format: ["poetry", "run", "ruff", "format"],
+      lint: ["poetry", "run", "ruff", "check"],
+    },
+  },
+  {
+    lockfile: "mix.lock",
+    commands: {
+      test: ["mix", "test"],
+      format: ["mix", "format"],
+      build: ["mix", "compile"],
+    },
+  },
+  {
+    lockfile: "Gemfile.lock",
+    commands: {
+      test: ["bundle", "exec", "rake"],
+      lint: ["bundle", "exec", "rubocop"],
+    },
+  },
+  {
+    lockfile: "composer.lock",
+    commands: { test: ["composer", "test"] },
+  },
+  {
+    lockfile: "deno.lock",
+    commands: {
+      test: ["deno", "task", "test"],
+      format: ["deno", "fmt"],
+      lint: ["deno", "lint"],
+      build: ["deno", "task", "build"],
+    },
+  },
+  {
+    lockfile: "gradle.lockfile",
+    commands: { test: ["gradle", "test"], build: ["gradle", "build"] },
+  },
+];
+
+function detectLockfile(root: string): LockfileInfo | null {
+  for (const entry of LOCKFILE_PRIORITY) {
+    if (fs.existsSync(path.join(root, entry.lockfile))) return entry;
+  }
+  return null;
+}
+
 /** List the targets that a Makefile declares. */
 export function listMakeTargets(root: string): string[] {
   const targets = new Set<string>();
@@ -1378,7 +1495,8 @@ function listPackageScripts(root: string): Record<string, string> {
  * Resolve the command for one step.
  *
  * A task runner wins only when its file declares the step. A manifest
- * command comes next, and a package script is the final fallback.
+ * command comes next. A lockfile names the tool when no runner or manifest
+ * matches. A package script is the final fallback.
  */
 export function resolveCommand(root: string, kind: ProjectStep): string[] | null {
   if (listMakeTargets(root).includes(kind)) return ["make", kind];
@@ -1393,6 +1511,8 @@ export function resolveCommand(root: string, kind: ProjectStep): string[] | null
     // A package.json manifest names a command only when the script exists.
     if (manifest?.type !== "node" || scripts[kind]) return command;
   }
+  const lockCommand = detectLockfile(root)?.commands[kind];
+  if (lockCommand && lockCommand.length > 0) return lockCommand;
   if (scripts[kind]) return ["pnpm", "run", kind];
   return null;
 }

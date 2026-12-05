@@ -331,8 +331,31 @@ create a runner to satisfy the ladder.
 | `Makefile` | `make test` | - | `make lint` | `make build` |
 | `CMakeLists.txt` | `ctest` | - | - | `cmake --build .` |
 
-A package script of the same name is the final fallback. Report a step with no
-command as `skipped`.
+### Lockfile fallback
+
+When no task runner and no manifest declare the command, check the workspace
+root for a lockfile. The lockfile names the tool for a project with an unknown
+manifest or with no manifest. Use the first matching row in this order:
+
+| Lockfile | Test | Format | Lint | Build |
+| --- | --- | --- | --- | --- |
+| `Cargo.lock` | `cargo test` | `cargo fmt` | `cargo clippy` | `cargo build` |
+| `go.sum` | `go test ./...` | `gofmt -l .` | `go vet ./...` | `go build ./...` |
+| `pnpm-lock.yaml` | `pnpm test` | `pnpm run format` | `pnpm run lint` | `pnpm run build` |
+| `package-lock.json` | `npm test` | `npm run format` | `npm run lint` | `npm run build` |
+| `yarn.lock` | `yarn test` | `yarn format` | `yarn lint` | `yarn build` |
+| `bun.lock` | `bun test` | `bun run format` | `bun run lint` | `bun run build` |
+| `uv.lock` | `uv run pytest` | `uv run ruff format` | `uv run ruff check` | - |
+| `poetry.lock` | `poetry run pytest` | `poetry run ruff format` | `poetry run ruff check` | - |
+| `mix.lock` | `mix test` | `mix format` | - | `mix compile` |
+| `Gemfile.lock` | `bundle exec rake` | - | `bundle exec rubocop` | - |
+| `composer.lock` | `composer test` | - | - | - |
+| `deno.lock` | `deno task test` | `deno fmt` | `deno lint` | `deno task build` |
+| `gradle.lockfile` | `gradle test` | - | - | `gradle build` |
+
+A `-` means that the lockfile names no command for that step. A package script
+of the same name is the final fallback. Report a step with no command as
+`skipped`.
 
 ## Guardrails
 

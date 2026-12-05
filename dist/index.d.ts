@@ -203,7 +203,8 @@ export declare function listMakeTargets(root: string): string[];
  * Resolve the command for one step.
  *
  * A task runner wins only when its file declares the step. A manifest
- * command comes next, and a package script is the final fallback.
+ * command comes next. A lockfile names the tool when no runner or manifest
+ * matches. A package script is the final fallback.
  */
 export declare function resolveCommand(root: string, kind: ProjectStep): string[] | null;
 export interface CommandResult {

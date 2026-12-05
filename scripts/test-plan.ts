@@ -268,6 +268,16 @@ check("resolveCommand reads a justfile recipe", () => {
   assert.deepEqual(resolveCommand(root, "test"), ["just", "test"]);
 });
 
+check("resolveCommand falls back to a lockfile for an unknown manifest", () => {
+  const root = tempProject({
+    "mix.exs": "defmodule App.MixProject do end\n",
+    "mix.lock": "%{}\n",
+  });
+  assert.deepEqual(resolveCommand(root, "test"), ["mix", "test"]);
+  assert.deepEqual(resolveCommand(root, "format"), ["mix", "format"]);
+  assert.equal(resolveCommand(root, "lint"), null);
+});
+
 check("runQualityGate dry run reports commands without running them", () => {
   const root = tempProject({
     "package.json": JSON.stringify({ scripts: { test: "false", lint: "false", build: "false" } }),
