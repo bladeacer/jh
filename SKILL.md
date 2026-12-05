@@ -34,6 +34,9 @@ arguments:
     runChecks:
       type: boolean
       description: "Run the quality gate during /jh:check."
+    auditOnly:
+      type: boolean
+      description: "Audit the plan only. Skip the Tooling Ladder and lccst /verify."
     dryRun:
       type: boolean
       description: "Report the action without writing files or running commands."
@@ -256,16 +259,22 @@ Check the plan and the code.
    missing, malformed, impossible, or later than today. Report index drift in
    both directions, a changelog that belongs to an unfinished version, and a
    package version that is ahead of the plan.
-3. Run the quality gate: format, lint, test, and build. Use the Tooling Ladder
-   that follows. A step with no command is `skipped`. A step after a failure is
-   `skipped_after_failure`.
-4. Fix the cause of each failure. Run `/jh:check` again. Do not report a
+3. Delegate the quality gate to lccst `/verify` when lccst is available. The
+   gate covers format, lint, test, and build. A step with no command is
+   `skipped`. A step after a failure is `skipped_after_failure`. When lccst is
+   absent, run the built-in Tooling Ladder that follows.
+4. Set `auditOnly: true` for a plan-only check. An audit-only check must not
+   call lccst `/verify` and must not run the Tooling Ladder. Do not re-invoke
+   `/verify` from an audit-only check.
+5. Fix the cause of each failure. Run `/jh:check` again. Do not report a
    failure as a pass.
-5. When every check passes, run `/jh:clear` for each completed version.
+6. When every check passes, run `/jh:clear` for each completed version.
 
-The `check` tool accepts `path`, `runChecks`, and `dryRun`. Set `runChecks` to
-`false` to audit the plan only. A dry run reports the commands without running
-them.
+The `check` tool accepts `path`, `runChecks`, `auditOnly`, and `dryRun`. Set
+`runChecks` to `false` or `auditOnly` to `true` to audit the plan only. A dry
+run reports the commands without running them. The reply names the gate source
+as `lccst`, `jh`, or `skipped`. jh finds lccst at `JH_LCCST_PATH`, or in a
+sibling `../lccst` directory.
 
 ## /jh:clear
 

@@ -46,11 +46,11 @@ Files:
 - edit `src/index.ts`
 - edit `scripts/test-plan.ts`
 
-- [ ] Keep normal `/jh:check` as the plan audit plus lccst `/verify`.
-- [ ] Add `auditOnly: true` for a plan-only check with no Tooling Ladder.
-- [ ] Never re-invoke `/verify` from an audit-only check.
-- [ ] Run the built-in gate when lccst is absent.
-- [ ] Test delegated, audit-only, and local gate paths.
+- [x] Keep normal `/jh:check` as the plan audit plus lccst `/verify`.
+- [x] Add `auditOnly: true` for a plan-only check with no Tooling Ladder.
+- [x] Never re-invoke `/verify` from an audit-only check.
+- [x] Run the built-in gate when lccst is absent.
+- [x] Test delegated, audit-only, and local gate paths.
 
 ### docs(integration): Map cross-command calls to lccst
 

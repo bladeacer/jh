@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   auditPlan,
   changelogWarnings,
+  checkProject,
   clearVersions,
   compareSemver,
   findPlanFiles,
@@ -27,6 +28,12 @@ let passed = 0;
 
 function check(name: string, fn: () => void): void {
   fn();
+  passed++;
+  console.log(`Pass: ${name}`);
+}
+
+async function checkAsync(name: string, fn: () => Promise<void>): Promise<void> {
+  await fn();
   passed++;
   console.log(`Pass: ${name}`);
 }
@@ -788,6 +795,50 @@ check("release workflow links the changelog in the release notes", () => {
   assert.ok(workflow.includes(url), "the notes link the changelog");
   assert.ok(workflow.includes('--notes="$notes"'), "release create uses the notes");
   assert.ok(!workflow.includes("--generate-notes"), "generate-notes is removed");
+});
+
+await checkAsync("checkProject delegates the gate to lccst", async () => {
+  const root = tempProject({ "PLAN.md": SAMPLE });
+  let calls = 0;
+  const result = await checkProject(root, {}, async (target, dryRun) => {
+    calls++;
+    assert.equal(target, root);
+    assert.equal(dryRun, false);
+    return { steps: { test: { exitCode: 0 } }, failures: 0 };
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.gate, "lccst");
+  assert.deepEqual(result.checks, { test: { exitCode: 0 } });
+  assert.equal(result.passed, true);
+});
+
+await checkAsync("checkProject audit-only skips lccst and the Tooling Ladder", async () => {
+  const root = tempProject({
+    "PLAN.md": SAMPLE,
+    "package.json": JSON.stringify({ scripts: { test: "false" } }),
+  });
+  let called = false;
+  const result = await checkProject(root, { auditOnly: true }, async () => {
+    called = true;
+    return { steps: {}, failures: 0 };
+  });
+  assert.equal(called, false, "audit-only must not re-invoke /verify");
+  assert.equal(result.gate, "skipped");
+  assert.deepEqual(result.checks, {});
+  assert.equal(result.check_failures, 0);
+  assert.equal(result.passed, true);
+});
+
+await checkAsync("checkProject uses the local gate when lccst is absent", async () => {
+  const root = tempProject({
+    "PLAN.md": SAMPLE,
+    "package.json": JSON.stringify({ scripts: { test: "false" } }),
+  });
+  const result = await checkProject(root, { dryRun: true }, async () => null);
+  assert.equal(result.gate, "jh");
+  assert.equal((result.checks.test as { status: string }).status, "dry_run");
+  assert.equal(result.check_failures, 0);
+  assert.equal(result.passed, true);
 });
 
 console.log(`Status: ${passed} plan tests passed.`);

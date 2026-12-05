@@ -6,7 +6,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
-import { execFileSync } from "child_process";
+import { execFileSync, spawn } from "child_process";
 
 // --- Structured JSON envelope ----------------------------------------
 interface Envelope {
@@ -1603,6 +1603,168 @@ export function runQualityGate(root: string, dryRun = false): {
   return { steps, failures };
 }
 
+// --- Check orchestration -----------------------------------------------
+/** The quality gate results returned by lccst `/verify`. */
+export interface VerifyResult {
+  /** One entry per gate step, keyed by the step name. */
+  steps: Record<string, unknown>;
+  /** The number of steps that ran and failed. */
+  failures: number;
+}
+
+/** Delegate the gate to lccst. A null result means that lccst is absent. */
+export type VerifyInvoker = (root: string, dryRun: boolean) => Promise<VerifyResult | null>;
+
+/** The outcome of a plan audit and its quality gate. */
+export interface ProjectCheck {
+  plan: PlanAudit;
+  checks: Record<string, unknown>;
+  check_failures: number;
+  dry_run: boolean;
+  gate: "lccst" | "jh" | "skipped";
+  passed: boolean;
+}
+
+function lccstServerPath(): string | null {
+  const configured = process.env.JH_LCCST_PATH?.trim();
+  const candidates = configured
+    ? [path.resolve(configured), path.resolve(ROOT, "..", "lccst", "dist", "index.js")]
+    : [path.resolve(ROOT, "..", "lccst", "dist", "index.js")];
+  return candidates.find((candidate) => fs.existsSync(candidate)) ?? null;
+}
+
+function callLccstVerify(serverPath: string, root: string, dryRun: boolean): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [serverPath], { stdio: ["pipe", "pipe", "pipe"] });
+    let buffer = "";
+    let settled = false;
+    let timer: NodeJS.Timeout;
+    const finish = (error: Error | null, value?: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.kill();
+      if (error) reject(error);
+      else resolve(value);
+    };
+    timer = setTimeout(() => finish(new Error("lccst verify timed out")), commandTimeout());
+    child.stdout.setEncoding("utf-8");
+    child.stdout.on("data", (chunk: string) => {
+      buffer += chunk;
+      let end = buffer.indexOf("\n");
+      while (end >= 0 && !settled) {
+        const line = buffer.slice(0, end).trim();
+        buffer = buffer.slice(end + 1);
+        if (line) {
+          try {
+            const frame = JSON.parse(line) as { id?: number };
+            if (frame.id === 3) {
+              finish(null, frame);
+              return;
+            }
+          } catch {
+            // A non-JSON line is a server log, not a reply frame.
+          }
+        }
+        end = buffer.indexOf("\n");
+      }
+    });
+    child.on("error", (error) => finish(error));
+    child.on("exit", () => finish(new Error("lccst verify ended without a reply")));
+    child.stdin.on("error", (error) => finish(error));
+    child.stderr.resume();
+    child.stdin.write(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: { name: "jh", version: "0.6.0" },
+        },
+      }) + "\n",
+    );
+    child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
+    child.stdin.write(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: {
+          name: "verify",
+          arguments: { path: root, dryRun, mode: "strict" },
+        },
+      }) + "\n",
+    );
+  });
+}
+
+const invokeLccstVerify: VerifyInvoker = async (root, dryRun) => {
+  const serverPath = lccstServerPath();
+  if (!serverPath) return null;
+  try {
+    const reply = await callLccstVerify(serverPath, root, dryRun) as {
+      result?: { structuredContent?: unknown };
+    };
+    const envelope = reply?.result?.structuredContent;
+    if (!isRecord(envelope) || envelope.success === false) return null;
+    const payload = isRecord(envelope.payload) ? envelope.payload : envelope;
+    return {
+      steps: isRecord(payload.steps) ? payload.steps : {},
+      failures: typeof payload.failures === "number" ? payload.failures : 0,
+    };
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Audit a plan, then run or skip the quality gate.
+ *
+ * A normal check delegates the gate to lccst `/verify`. When lccst is absent,
+ * jh runs the built-in Tooling Ladder. An audit-only check never calls lccst
+ * and never runs the Tooling Ladder. A caller may pass an invoker for tests.
+ */
+export async function checkProject(
+  root: string,
+  options: { auditOnly?: boolean; dryRun?: boolean } = {},
+  invoke: VerifyInvoker = invokeLccstVerify,
+): Promise<ProjectCheck> {
+  const plan = auditPlan(root);
+  const dryRun = options.dryRun === true;
+  if (options.auditOnly === true) {
+    return {
+      plan,
+      checks: {},
+      check_failures: 0,
+      dry_run: dryRun,
+      gate: "skipped",
+      passed: plan.issues.length === 0,
+    };
+  }
+  const delegated = await invoke(root, dryRun);
+  if (delegated) {
+    return {
+      plan,
+      checks: delegated.steps,
+      check_failures: delegated.failures,
+      dry_run: dryRun,
+      gate: "lccst",
+      passed: plan.issues.length === 0 && delegated.failures === 0,
+    };
+  }
+  const gate = runQualityGate(root, dryRun);
+  return {
+    plan,
+    checks: gate.steps,
+    check_failures: gate.failures,
+    dry_run: dryRun,
+    gate: "jh",
+    passed: plan.issues.length === 0 && gate.failures === 0,
+  };
+}
+
 // --- MCP server --------------------------------------------------------
 const server = new McpServer({
   name: "jh",
@@ -1883,8 +2045,8 @@ server.registerTool(
   "check",
   {
     description:
-      "Check the plan for stale or missing entries, then run format, lint, test, and build " +
-      "with the Tooling Ladder.",
+      "Audit the plan, then delegate the quality gate to lccst /verify. " +
+      "Run the built-in Tooling Ladder when lccst is absent.",
     inputSchema: {
       path: PATH_ARG,
       runChecks: z
@@ -1892,6 +2054,11 @@ server.registerTool(
         .optional()
         .default(true)
         .describe("Run the project quality gate. Set false to audit the plan only."),
+      auditOnly: z
+        .boolean()
+        .optional()
+        .default(false)
+        .describe("Audit the plan only. Skip the Tooling Ladder and never call lccst /verify."),
       dryRun: z
         .boolean()
         .optional()
@@ -1905,26 +2072,18 @@ server.registerTool(
       const resolved = targetOrError("/jh:check", args?.path);
       if ("reply" in resolved) return resolved.reply;
       const { target } = resolved;
-      const audit = auditPlan(target);
-      const runChecks = args?.runChecks !== false;
-      const dryRun = args?.dryRun === true;
-      const gate = runChecks
-        ? runQualityGate(target, dryRun)
-        : { steps: {}, failures: 0 };
-      const passed = audit.issues.length === 0 && gate.failures === 0;
+      const auditOnly = args?.auditOnly === true || args?.runChecks === false;
+      const result = await checkProject(target, {
+        auditOnly,
+        dryRun: args?.dryRun === true,
+      });
       return envelope(
         "/jh:check",
-        {
-          plan: audit,
-          checks: gate.steps,
-          check_failures: gate.failures,
-          dry_run: dryRun,
-          passed,
-        },
-        passed
+        { ...result },
+        result.passed
           ? "Plan and project checks pass. Run /jh:clear for each completed version."
           : "Fix every issue and failed check, then run /jh:check again.",
-        passed,
+        result.passed,
       );
     } catch (error) {
       return errorReply("/jh:check", messageOf(error));

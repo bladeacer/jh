@@ -224,3 +224,32 @@ export declare function runQualityGate(root: string, dryRun?: boolean): {
     steps: Record<string, GateStep>;
     failures: number;
 };
+/** The quality gate results returned by lccst `/verify`. */
+export interface VerifyResult {
+    /** One entry per gate step, keyed by the step name. */
+    steps: Record<string, unknown>;
+    /** The number of steps that ran and failed. */
+    failures: number;
+}
+/** Delegate the gate to lccst. A null result means that lccst is absent. */
+export type VerifyInvoker = (root: string, dryRun: boolean) => Promise<VerifyResult | null>;
+/** The outcome of a plan audit and its quality gate. */
+export interface ProjectCheck {
+    plan: PlanAudit;
+    checks: Record<string, unknown>;
+    check_failures: number;
+    dry_run: boolean;
+    gate: "lccst" | "jh" | "skipped";
+    passed: boolean;
+}
+/**
+ * Audit a plan, then run or skip the quality gate.
+ *
+ * A normal check delegates the gate to lccst `/verify`. When lccst is absent,
+ * jh runs the built-in Tooling Ladder. An audit-only check never calls lccst
+ * and never runs the Tooling Ladder. A caller may pass an invoker for tests.
+ */
+export declare function checkProject(root: string, options?: {
+    auditOnly?: boolean;
+    dryRun?: boolean;
+}, invoke?: VerifyInvoker): Promise<ProjectCheck>;
