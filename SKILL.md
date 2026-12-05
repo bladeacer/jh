@@ -116,6 +116,9 @@ provide.
 ```markdown
 # PLAN
 
+This project is a small TypeScript CLI. It keeps one plan file, uses pnpm, and
+checks each version with `make test`.
+
 ## v0.2.0
 
 ### Add plan parser
@@ -124,8 +127,15 @@ Files:
 - create `src/plan.ts`
 - edit `src/index.ts`
 
-- [ ] Read version headings, feature headings, and checkbox items.
+Check: make test_unit
+
+#### Fix H1: Reject a second plan file
+
 - [ ] Reject a second `*plan.md` file.
+
+#### Change H2: Read feature headings
+
+- [ ] Read version headings, feature headings, and checkbox items.
 
 ### Document the plan format
 
@@ -157,6 +167,14 @@ Rules:
   `create`, `edit`, `delete`, or `move`. A move names the source and the
   destination, separated by `->`.
 - Each change is a `- [ ]` item. A finished item becomes `- [x]`.
+- A context block may follow `# PLAN`. Keep it under 500 characters and end it
+  before the first version heading.
+- Inside a feature, `#### Fix H1:` and `#### Change H2:` group headings may
+  hold checkbox items. The items stay part of that feature.
+- A `Check: <target>` line may follow the `Files:` block of one feature. The
+  target must exist in the project runner, such as `make test_unit`.
+- Version headings, feature headings, and checkbox items keep the structure
+  above. Context text and group headings do not change it.
 - Plan paths relative to the workspace root.
 - Do not put an empty version section in the file.
 - Do not put unrelated features in one version.
@@ -165,7 +183,9 @@ An empty `PLAN.md` is valid. It means the project holds no pending work.
 `/jh:plan` then suggests the next version range and asks you to approve it.
 
 The `Files:` block is the contract for `/jh:impl`. A feature without file
-entries is incomplete. A feature without items is incomplete.
+entries is incomplete. A feature without items is incomplete. A `Check:` line
+names the runner target for one feature. Use that target when you check the
+feature. When no target is named, use the project's normal check command.
 
 ## Configuration
 

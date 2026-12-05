@@ -205,6 +205,12 @@ An item is done only when its code and check pass. A version is complete when
 every item under it is checked. An empty `PLAN.md` is valid. It means the
 project holds no pending work, and `/jh:plan` suggests the next version.
 
+A context block may follow `# PLAN`. Keep it under 500 characters and end it
+before the first version heading. Inside a feature, `#### Fix H1:` and
+`#### Change H2:` groups may hold checkbox items. A `Check: <target>` line may
+name a runner target for that feature, such as `Check: make test_unit`. These
+conventions do not change the version, feature, and checkbox structure.
+
 A version heading may hold a prerelease suffix, such as `## v0.2.0-beta.1`.
 Compact forms such as `-alpha`, `-alpha-2`, `-beta`, `-beta-1`, `-rc`, and
 `-rc-3` are also accepted. They sort as `alpha` < `alpha-2` < `beta` <

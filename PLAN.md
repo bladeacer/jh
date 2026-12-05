@@ -8,10 +8,10 @@ Files:
 - edit `SKILL.md`
 - edit `README.md`
 
-- [ ] Add a repository context block under 500 characters to the plan format.
-- [ ] Allow H1 and H2 fix and change groups inside a feature.
-- [ ] Allow a per-feature check target from the project runner.
-- [ ] Keep the current version, feature, and checkbox structure.
+- [x] Add a repository context block under 500 characters to the plan format.
+- [x] Allow H1 and H2 fix and change groups inside a feature.
+- [x] Allow a per-feature check target from the project runner.
+- [x] Keep the current version, feature, and checkbox structure.
 
 ### docs(protocol): Suggest commit messages at clear
 
