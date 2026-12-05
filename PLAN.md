@@ -1,72 +1,5 @@
 # PLAN
 
-## v0.7.0
-
-### feat(config): Replace JSON config with TOML
-
-Files:
-- edit `src/index.ts`
-- edit `scripts/test-plan.ts`
-- edit `SKILL.md`
-- edit `README.md`
-- edit `AGENTS.md`
-- create `.jh.toml`
-
-- [x] Read changelog settings from `.jh.toml` and drop `.jh.json` support.
-- [x] Define language-agnostic default scope names in `.jh.toml`.
-- [x] Add a TOML parser dependency and update the lockfile.
-- [x] Convert the config tests and add a malformed-file test.
-- [x] Update the protocol, README, and AGENTS.md examples.
-- [x] Add a sample `.jh.toml` in the project root.
-
-### feat(tooling): Add a fallback for unknown languages
-
-Files:
-- edit `SKILL.md`
-- edit `src/index.ts`
-- edit `scripts/test-plan.ts`
-
-- [x] Describe a manifest and lockfile fallback for unknown languages.
-- [x] Resolve a command from a lockfile when no runner or manifest matches.
-- [x] Test the fallback with a manifest outside the known list.
-
-### docs(protocol): Make version and tag checks VCS neutral
-
-Files:
-- edit `SKILL.md`
-- edit `README.md`
-
-- [x] Replace Git-only wording with VCS-neutral wording.
-- [x] Name jj, Mercurial, Subversion, and Fossil as supported systems.
-
-### feat(check): Delegate the quality gate to lccst
-
-Files:
-- edit `SKILL.md`
-- edit `src/index.ts`
-- edit `scripts/test-plan.ts`
-
-- [x] Keep normal `/jh:check` as the plan audit plus lccst `/verify`.
-- [x] Add `auditOnly: true` for a plan-only check with no Tooling Ladder.
-- [x] Never re-invoke `/verify` from an audit-only check.
-- [x] Run the built-in gate when lccst is absent.
-- [x] Test delegated, audit-only, and local gate paths.
-
-### docs(integration): Map cross-command calls to lccst
-
-Files:
-- edit `SKILL.md`
-- edit `README.md`
-
-- [ ] Let `/jh:plan` ask lccst for `/init` and `/tooling` context.
-- [ ] Let `/jh:impl` ask lccst for `/tooling` commands.
-- [ ] Keep `/jh:check` delegated to lccst `/verify`.
-- [ ] Let `/jh:clear` ask lccst `/compliance` and `/audit`.
-- [ ] Report both tool versions in `/jh:version` without a cross-call.
-- [ ] Fall back to reading Makefile, justfile, and package.json when lccst is absent.
-- [ ] Pass a caller marker or call-depth flag in MCP mode.
-- [ ] Use one-hop calls and never call a command that calls back.
-
 ## v0.7.1
 
 ### docs(plan): Adopt selected adacovex plan conventions
@@ -134,3 +67,11 @@ Files:
 - [ ] State that plain-text conventions give graceful degradation and no lock-in.
 - [ ] State the day-100 goal: small diffs, bounded versions, human control.
 - [ ] Record how both repos dogfood jh and lccst during development.
+
+### docs(readme): Document the auditOnly check argument
+
+Files:
+- edit `README.md`
+
+- [ ] Add `auditOnly` to the `/jh:check` row in the command table.
+- [ ] State that an audit-only check skips lccst `/verify` and the Tooling Ladder.

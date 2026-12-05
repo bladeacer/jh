@@ -159,6 +159,19 @@ command without writing files.
 jj, Mercurial, Subversion, and Fossil. A tag matches with or without the `v`
 prefix. When no system is detected, jh reports no tags.
 
+## Working with lccst
+
+jh uses lccst for project context and the quality gate when both skills are
+available. `/jh:plan` asks lccst `/init` and `/tooling`. `/jh:impl` asks
+`/tooling` for check commands. `/jh:check` delegates the gate to `/verify`.
+`/jh:clear` asks `/compliance` and `/audit`. `/jh:version` reports both tool
+versions in one reply without a cross-call.
+
+A cross-call makes one hop only. In MCP mode, pass a `caller` marker set to
+`jh` with a `callDepth` of `1`. A callee must not call back at that depth.
+When lccst is absent, jh reads `Makefile`, `justfile`, and `package.json`
+directly. Each skill also works on its own.
+
 ## Worked example
 
 1. You ask: `Plan a parser for v0.2.0.`

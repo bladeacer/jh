@@ -193,6 +193,23 @@ scopes = ["config", "impl", "tests", "docs", "ci", "deps", "release"]
 - A legacy `jh-<version>.md` file is still read. `/jh:check` warns to rename it
   to the configured name.
 
+## Cross-command calls
+
+jh calls lccst when both skills are available. The calls follow one rule: one
+hop only. A command that jh calls must not call another jh command.
+
+| jh command | lccst command | Purpose |
+| --- | --- | --- |
+| `/jh:plan` | `/init`, `/tooling` | Project context and runner commands. |
+| `/jh:impl` | `/tooling` | Commands for the check gate. |
+| `/jh:check` | `/verify` | The quality gate. |
+| `/jh:clear` | `/compliance`, `/audit` | Deliverable tiers and workspace changes. |
+| `/jh:version` | none | Report both tool versions in one reply. |
+
+In MCP mode, pass a `caller` marker set to `jh` with a `callDepth` of `1` on
+each call into lccst. A callee must not call back at that depth. When lccst is
+absent, read `Makefile`, `justfile`, and `package.json` directly.
+
 ## /jh:plan
 
 Create or update the plan.
@@ -215,6 +232,10 @@ Create or update the plan.
    second plan file.
 8. Call the `plan` tool again. Fix every issue in the reply.
 
+When lccst is available, ask `/init` for project context and `/tooling` for
+runner commands before you write the plan. When lccst is absent, read
+`Makefile`, `justfile`, and `package.json` directly.
+
 The `plan` tool accepts `path` and `versionRange`. Without a plan file, it
 suggests a range. With a plan file, it reports progress and plan issues.
 
@@ -232,6 +253,9 @@ Implement planned items.
 - The reply lists each feature with its file entries and pending items. Change
   only the listed files. Do not create a file that the feature does not list.
 - Implement only the pending items. Do not improve unrelated code.
+- Ask lccst `/tooling` for the commands that the check gate uses when lccst is
+  available. When lccst is absent, read `Makefile`, `justfile`, and
+  `package.json` directly.
 - Run the project checks. A feature is done when its items pass the check.
 - Mark each finished feature complete. Call the `impl` tool with `complete:
   true`, the version, and the feature title. Pass the same `items` to mark
@@ -294,6 +318,8 @@ plan.
 - With no `version`, clear every completed version. With `version`, clear that
   version only.
 - Run `/jh:check` after the action.
+- When lccst is available, ask `/compliance` for deliverable evidence and
+  `/audit` for workspace changes. Skip both calls when lccst is absent.
 
 The `clear` tool accepts `path`, `version`, and `dryRun`.
 
@@ -314,6 +340,8 @@ Report the version state. The command writes no file.
   no tags.
 - It reports the suggested next range and the basis for the suggestion.
 - It reports the plan issues and warnings.
+- When lccst is available, it reports both tool versions in the same reply.
+  `/jh:version` must not call lccst.
 
 The `version` tool accepts `path`. Use it for a status request, or for a
 script that needs one payload.
