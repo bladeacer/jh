@@ -1,4 +1,4 @@
-.PHONY: help default build typecheck lint test test_unit test_mcp tag release clean
+.PHONY: help default build typecheck lint test test_unit test_mcp test_handoff tag release clean
 
 VERSION ?= $(shell node -p "require('./package.json').version")
 
@@ -14,6 +14,7 @@ help:
 	@echo "  make test         Run unit and MCP integration tests"
 	@echo "  make test_unit    Run plan parser and plan file tests"
 	@echo "  make test_mcp     Build, then run MCP server integration tests"
+	@echo "  make test_handoff Test the real jh to lccst check handoff"
 	@echo "  make tag          Create and push git tag v$(VERSION)"
 	@echo "  make release      Alias for: make tag"
 	@echo "  make clean        Remove dist/"
@@ -41,6 +42,9 @@ test_unit:
 
 test_mcp:
 	pnpm run test:mcp
+
+test_handoff:
+	pnpm run build && pnpm exec tsx scripts/test-handoff.ts
 
 tag:
 	@echo "[Release] Creating and pushing git tag v$(VERSION)..."

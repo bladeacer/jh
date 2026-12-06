@@ -1604,6 +1604,30 @@ export function runQualityGate(root: string, dryRun = false): {
 }
 
 // --- Check orchestration -----------------------------------------------
+/**
+ * Cross-skill calls that jh declares to lccst, keyed by jh command.
+ *
+ * The entries mirror the table in SKILL.md. An empty list names a command
+ * that makes no call into lccst.
+ */
+export const JH_TO_LCCST: Readonly<Record<string, readonly string[]>> = {
+  "/jh:plan": ["/init", "/tooling"],
+  "/jh:impl": ["/tooling"],
+  "/jh:check": ["/verify"],
+  "/jh:clear": ["/compliance", "/audit"],
+  "/jh:version": [],
+};
+
+/**
+ * Build the arguments of one MCP call into lccst.
+ *
+ * The caller marker and call depth enforce the one-hop rule. `root` is the
+ * workspace path and `dryRun` previews the gate without running commands.
+ */
+export function lccstCallArguments(root: string, dryRun: boolean): Record<string, unknown> {
+  return { path: root, dryRun, mode: "strict", caller: "jh", callDepth: 1 };
+}
+
 /** The quality gate results returned by lccst `/verify`. */
 export interface VerifyResult {
   /** One entry per gate step, keyed by the step name. */
@@ -1693,14 +1717,15 @@ function callLccstVerify(serverPath: string, root: string, dryRun: boolean): Pro
         method: "tools/call",
         params: {
           name: "verify",
-          arguments: { path: root, dryRun, mode: "strict" },
+          arguments: lccstCallArguments(root, dryRun),
         },
       }) + "\n",
     );
   });
 }
 
-const invokeLccstVerify: VerifyInvoker = async (root, dryRun) => {
+/** Invoke lccst `/verify` through the local MCP server, or report absence. */
+export const invokeLccstVerify: VerifyInvoker = async (root, dryRun) => {
   const serverPath = lccstServerPath();
   if (!serverPath) return null;
   try {

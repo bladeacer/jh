@@ -224,6 +224,20 @@ export declare function runQualityGate(root: string, dryRun?: boolean): {
     steps: Record<string, GateStep>;
     failures: number;
 };
+/**
+ * Cross-skill calls that jh declares to lccst, keyed by jh command.
+ *
+ * The entries mirror the table in SKILL.md. An empty list names a command
+ * that makes no call into lccst.
+ */
+export declare const JH_TO_LCCST: Readonly<Record<string, readonly string[]>>;
+/**
+ * Build the arguments of one MCP call into lccst.
+ *
+ * The caller marker and call depth enforce the one-hop rule. `root` is the
+ * workspace path and `dryRun` previews the gate without running commands.
+ */
+export declare function lccstCallArguments(root: string, dryRun: boolean): Record<string, unknown>;
 /** The quality gate results returned by lccst `/verify`. */
 export interface VerifyResult {
     /** One entry per gate step, keyed by the step name. */
@@ -242,6 +256,8 @@ export interface ProjectCheck {
     gate: "lccst" | "jh" | "skipped";
     passed: boolean;
 }
+/** Invoke lccst `/verify` through the local MCP server, or report absence. */
+export declare const invokeLccstVerify: VerifyInvoker;
 /**
  * Audit a plan, then run or skip the quality gate.
  *

@@ -27,18 +27,43 @@ Files:
 - [x] Skip lccst compliance and audit calls when lccst is absent.
 - [x] Name the plan version and any MAJOR impact in the suggestion.
 
+### tests(synergy): Verify cross-skill invocation mappings
+
+Files:
+- edit `src/index.ts`
+- edit `scripts/test-plan.ts`
+- create `scripts/test-handoff.ts`
+- edit `Makefile`
+- edit `SKILL.md`
+- edit `README.md`
+- edit `../lccst/SKILL.md`
+- edit `../lccst/README.md`
+- create `../lccst/scripts/test-cross-skill.ts`
+- edit `../lccst/package.json`
+
+Check: make test_unit
+
+- [x] Export one cross-call map from each server for the documented commands.
+- [x] Parse both SKILL.md mapping tables and compare them with those maps.
+- [x] Check each mapped command against the other skill's command list.
+- [x] Add a unit test in each repo that fails when docs and maps drift.
+- [x] Pass `caller` and `callDepth` on each real cross-call and assert them.
+- [x] Test a real `/jh:check` to lccst `/verify` handoff when lccst is present.
+- [x] Test a real lccst to jh `/check` handoff in audit-only mode when jh is present.
+- [x] Keep the local fallback and the one-hop rule covered by a test.
+
 ### docs(commit): Define the jh and lccst commit handoff
 
 Files:
 - edit `SKILL.md`
 - edit `README.md`
 
-- [ ] Keep the feature heading as the commit theme and prefix.
-- [ ] Treat checked items as optional commit body context.
-- [ ] Leave clustering, ordering, and splitting to lccst.
-- [ ] Let lccst adapt the scope to each directory cluster.
-- [ ] Order clusters as config, implementation, tests, then docs.
-- [ ] Keep the message in PLAN.md when lccst is absent.
+- [x] Keep the feature heading as the commit theme and prefix.
+- [x] Treat checked items as optional commit body context.
+- [x] Leave clustering, ordering, and splitting to lccst.
+- [x] Let lccst adapt the scope to each directory cluster.
+- [x] Order clusters as config, implementation, tests, then docs.
+- [x] Keep the message in PLAN.md when lccst is absent.
 
 ### refactor(vcs): Add VCS adapters for tags and status
 
@@ -57,36 +82,36 @@ Files:
 Files:
 - edit `README.md`
 
-- [ ] State that jh plans, implements, and suggests version and commit messages.
-- [ ] State that lccst verifies and clusters atomic commits.
-- [ ] Explain that jh check invokes lccst when both skills are available.
-- [ ] Explain that lccst swarm can invoke jh plan, check, and clear.
-- [ ] Keep each skill useful on its own, with soft fallbacks.
-- [ ] Briefly compare with heavier frameworks in the synergy section.
-- [ ] State that PLAN.md and Git history stay human-readable and editable.
-- [ ] State that plain-text conventions give graceful degradation and no lock-in.
-- [ ] State the current end goal: small diffs, bounded versions, human control.
-- [ ] Record how both repos dogfood jh and lccst during development.
+- [x] State that jh plans, implements, and suggests version and commit messages.
+- [x] State that lccst verifies and clusters atomic commits.
+- [x] Explain that jh check invokes lccst when both skills are available.
+- [x] Explain that lccst swarm can invoke jh plan, check, and clear.
+- [x] Keep each skill useful on its own, with soft fallbacks.
+- [x] Briefly compare with heavier frameworks in the synergy section.
+- [x] State that PLAN.md and Git history stay human-readable and editable.
+- [x] State that plain-text conventions give graceful degradation and no lock-in.
+- [x] State the current end goal: small diffs, bounded versions, human control.
+- [x] Record how both repos dogfood jh and lccst during development.
 
 ### docs(readme): Document the auditOnly check argument
 
 Files:
 - edit `README.md`
 
-- [ ] Add `auditOnly` to the `/jh:check` row in the command table.
-- [ ] State that an audit-only check skips lccst `/verify` and the Tooling Ladder.
+- [x] Add `auditOnly` to the `/jh:check` row in the command table.
+- [x] State that an audit-only check skips lccst `/verify` and the Tooling Ladder.
 
 ### docs(protocol): Run bumps and checks at command points
 
 Files:
 - edit `SKILL.md`
 
-- [ ] Run `pnpm run bump <version>` when the release version for a plan changes.
-- [ ] Name the exact `/jh:<sub-command>` that owns each action in the protocol.
-- [ ] Run unit tests, the end-to-end test, and sanity checks when each is due.
-- [ ] Invoke the matching `/lccst:<sub-command>` at the same point when lccst is available.
-- [ ] Skip the lccst call and use the local command when lccst is absent.
-- [ ] Keep the one-hop rule and the `caller` marker on every cross-call.
+- [x] Run `pnpm run bump <version>` when the release version for a plan changes.
+- [x] Name the exact `/jh:<sub-command>` that owns each action in the protocol.
+- [x] Run unit tests, the end-to-end test, and sanity checks when each is due.
+- [x] Invoke the matching `/lccst:<sub-command>` at the same point when lccst is available.
+- [x] Skip the lccst call and use the local command when lccst is absent.
+- [x] Keep the one-hop rule and the `caller` marker on every cross-call.
 
 ### feat(plan): Update the plan of an edited sibling project
 

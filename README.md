@@ -140,7 +140,7 @@ Add one client plugin entry to a Cordis patch YAML:
 | --- | --- | --- |
 | `/jh:plan` | `versionRange` | Inspect `PLAN.md` or suggest a range. |
 | `/jh:impl` | `version`, `feature`, `items`, `complete` | Select work or mark it done. |
-| `/jh:check` | `runChecks`, `dryRun` | Audit the plan and run the quality gate. |
+| `/jh:check` | `runChecks`, `dryRun`, `auditOnly` | Audit the plan and run the gate. |
 | `/jh:clear` | `version`, `dryRun` | Write a changelog, remove version, suggest commit messages. |
 | `/jh:version` | none | Report the version state. Read-only. |
 
@@ -150,7 +150,8 @@ false` and `payload.error`.
 
 `versionRange` is one version, such as `v0.2.0`, or a span, such as
 `v0.2.0..v0.3.0`. `items` holds text fragments. `complete` marks the selected
-items done. `runChecks: false` audits the plan only. `dryRun` previews a
+items done. `runChecks: false` audits the plan only. `auditOnly: true` audits
+the plan and skips lccst `/verify` and the Tooling Ladder. `dryRun` previews a
 command without writing files.
 
 ## Version control systems
@@ -161,16 +162,29 @@ prefix. When no system is detected, jh reports no tags.
 
 ## Working with lccst
 
+jh plans work, implements planned items, and suggests versions and commit
+messages. lccst verifies changes and clusters them into atomic commits. Each
+skill works on its own. Both work well together by design.
+
 jh uses lccst for project context and the quality gate when both skills are
 available. `/jh:plan` asks lccst `/init` and `/tooling`. `/jh:impl` asks
 `/tooling` for check commands. `/jh:check` delegates the gate to `/verify`.
 `/jh:clear` asks `/compliance` and `/audit`. `/jh:version` reports both tool
-versions in one reply without a cross-call.
+versions in one reply without a cross-call. In the other direction, lccst
+`/audit`, `/verify`, and `/compliance` ask jh for an audit-only `/check`.
+lccst `/swarm` previews jh `/plan`, `/check`, and `/clear`.
 
 A cross-call makes one hop only. In MCP mode, pass a `caller` marker set to
 `jh` with a `callDepth` of `1`. A callee must not call back at that depth.
 When lccst is absent, jh reads `Makefile`, `justfile`, and `package.json`
-directly. Each skill also works on its own.
+directly. When jh is absent, lccst keeps its local fields.
+
+This is lighter than a framework that owns the workspace. `PLAN.md` and Git
+history stay human-readable and editable. Plain-text conventions give graceful
+degradation and no lock-in. The current end goal is small diffs, bounded
+versions, and human control. Both repos dogfood jh and lccst during
+development. For more details, see the
+[lccst repository](https://github.com/bladeacer/lccst).
 
 ## Worked example
 
@@ -249,9 +263,12 @@ subject under 72 characters. Use only a scope listed in `commit.scopes` in
 `.jh.toml`. The body names the cleared plan version and states `MAJOR` when
 the feature breaks the plan format or the command protocol.
 
-jh suggests messages only. lccst decides which files form each atomic commit
-and the stage order when both skills are available. Without lccst, jh skips
-the `/compliance` and `/audit` calls and still suggests the messages.
+jh suggests messages only. The feature heading is the commit theme and prefix.
+Checked items are optional body context. lccst decides which files form each
+atomic commit, how to split them, and the stage order when both skills are
+available. lccst adapts the scope to each directory cluster and orders
+clusters as config, implementation, tests, then docs. Without lccst, jh skips
+the `/compliance` and `/audit` calls and keeps the message in `PLAN.md`.
 
 ## Troubleshooting
 

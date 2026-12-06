@@ -102,6 +102,13 @@ These rules are mandatory. Do not wait for the user to type the command.
 5. Every item of a version is checked: run `/jh:clear` for that version.
 6. The user asks which version is current, pending, or next: run
    `/jh:version`.
+7. A release version changes: run `pnpm run bump <version>`, then
+   `/jh:version`.
+8. Unit tests, the end-to-end test, or sanity checks are due: run
+   `/jh:check`. Use the named `Check:` target when the feature declares one.
+9. A step in the cross-command table is due: invoke that
+   `/lccst:<sub-command>` when lccst is available. Use the local command when
+   lccst is absent.
 
 Use the full names `/jh:impl` and `/jh:check`. A request that says `/impl` or
 `/check` means the same command.
@@ -356,9 +363,11 @@ Name the cleared plan version in the body. Add `MAJOR` to the body when the
 feature breaks the plan format or the command protocol, as the Version Policy
 defines.
 
-jh suggests messages only. Leave atomic commit grouping and stage order to
-lccst when lccst is available. When lccst is absent, skip the `/compliance` and
-`/audit` calls and still suggest the messages.
+jh suggests messages only. Treat checked items as optional body context. Leave
+atomic commit grouping, splitting, and stage order to lccst when lccst is
+available. lccst adapts the scope to each directory cluster and orders clusters
+as config, implementation, tests, then docs. When lccst is absent, skip the
+`/compliance` and `/audit` calls and keep the message in `PLAN.md`.
 
 ## /jh:version
 
