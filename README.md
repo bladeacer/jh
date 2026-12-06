@@ -141,7 +141,7 @@ Add one client plugin entry to a Cordis patch YAML:
 | `/jh:plan` | `versionRange` | Inspect `PLAN.md` or suggest a range. |
 | `/jh:impl` | `version`, `feature`, `items`, `complete` | Select work or mark it done. |
 | `/jh:check` | `runChecks`, `dryRun` | Audit the plan and run the quality gate. |
-| `/jh:clear` | `version`, `dryRun` | Write a changelog and remove a version. |
+| `/jh:clear` | `version`, `dryRun` | Write a changelog, remove version, suggest commit messages. |
 | `/jh:version` | none | Report the version state. Read-only. |
 
 The MCP tools use the same names without the `/jh:` prefix. Every reply holds
@@ -240,6 +240,18 @@ stay inside the project root. The filename must be a Markdown name with one
 `{version}` placeholder. The default scopes are `config`, `impl`, `tests`,
 `docs`, `ci`, `deps`, and `release`. A legacy `jh-<version>.md` file is still
 read, but `/jh:check` tells you to rename it. jh no longer reads `.jh.json`.
+
+## Commit messages
+
+`/jh:clear` suggests one commit message per cleared feature. The subject uses
+the feature heading, starts with a verb, and uses British English. Keep the
+subject under 72 characters. Use only a scope listed in `commit.scopes` in
+`.jh.toml`. The body names the cleared plan version and states `MAJOR` when
+the feature breaks the plan format or the command protocol.
+
+jh suggests messages only. lccst decides which files form each atomic commit
+and the stage order when both skills are available. Without lccst, jh skips
+the `/compliance` and `/audit` calls and still suggests the messages.
 
 ## Troubleshooting
 

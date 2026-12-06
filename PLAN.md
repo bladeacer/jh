@@ -19,13 +19,13 @@ Files:
 - edit `SKILL.md`
 - edit `README.md`
 
-- [ ] Suggest commit messages when `/jh:clear` runs for a feature.
-- [ ] Use the feature heading as the suggested commit subject.
-- [ ] Use only component scopes listed in `.jh.toml`.
-- [ ] Keep the subject under 72 characters, in British English, with a verb.
-- [ ] Defer atomic commit grouping and stage order to lccst.
-- [ ] Skip lccst compliance and audit calls when lccst is absent.
-- [ ] Name the plan version and any MAJOR impact in the suggestion.
+- [x] Suggest commit messages when `/jh:clear` runs for a feature.
+- [x] Use the feature heading as the suggested commit subject.
+- [x] Use only component scopes listed in `.jh.toml`.
+- [x] Keep the subject under 72 characters, in British English, with a verb.
+- [x] Defer atomic commit grouping and stage order to lccst.
+- [x] Skip lccst compliance and audit calls when lccst is absent.
+- [x] Name the plan version and any MAJOR impact in the suggestion.
 
 ### docs(commit): Define the jh and lccst commit handoff
 

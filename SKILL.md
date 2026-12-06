@@ -340,8 +340,25 @@ plan.
 - Run `/jh:check` after the action.
 - When lccst is available, ask `/compliance` for deliverable evidence and
   `/audit` for workspace changes. Skip both calls when lccst is absent.
+- Suggest one commit message per cleared feature. Use the rules below.
 
 The `clear` tool accepts `path`, `version`, and `dryRun`.
+
+### Commit message suggestion
+
+Build the subject from the feature heading. Keep the subject under 72
+characters. Shorten a long heading without losing its verb. Write the subject
+in British English and start it with a verb. Use only a scope listed in
+`commit.scopes` in `.jh.toml`. When the heading names no listed scope, omit the
+scope.
+
+Name the cleared plan version in the body. Add `MAJOR` to the body when the
+feature breaks the plan format or the command protocol, as the Version Policy
+defines.
+
+jh suggests messages only. Leave atomic commit grouping and stage order to
+lccst when lccst is available. When lccst is absent, skip the `/compliance` and
+`/audit` calls and still suggest the messages.
 
 ## /jh:version
 
