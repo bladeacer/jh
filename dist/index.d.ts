@@ -159,6 +159,52 @@ export interface PlanAudit {
 }
 /** Check one project plan for structure, freshness, and changelog coverage. */
 export declare function auditPlan(root: string): PlanAudit;
+/** The version control systems that jh can read. */
+export type VcsSystem = "git" | "jj" | "hg" | "svn" | "fossil";
+/** One system's commands and parsers for tags and working-copy status. */
+export interface VcsAdapter {
+    /** The canonical name of the system. */
+    readonly system: VcsSystem;
+    /** Workspace paths that mark the presence of the system. */
+    readonly markers: readonly string[];
+    /** Command that lists tag names. */
+    readonly listTags: readonly string[];
+    /** Command that lists working-copy changes. */
+    readonly listStatus: readonly string[];
+    /** Build the command that creates a release tag. */
+    createTag(version: string): string[];
+    /** Build the command that publishes a release tag, or null when none exists. */
+    pushTag(version: string): string[] | null;
+    /** Extract tag names from the output of `listTags`. */
+    parseTags(output: string): string[];
+    /** Extract status lines from the output of `listStatus`. */
+    parseStatus(output: string): string[];
+}
+/** The adapters in detection order. A colocated jj workspace wins over git. */
+export declare const VCS_ADAPTERS: Record<VcsSystem, VcsAdapter>;
+/** Detect the version control system used by a workspace root. */
+export declare function detectVcs(root: string): VcsAdapter | null;
+/** List the tags of the detected system. The caller sorts them. */
+export declare function readVcsTags(root: string): string[];
+/** List the working-copy status lines of the detected system. */
+export declare function readVcsStatus(root: string): string[];
+/** The outcome of creating and publishing a release tag. */
+export interface VcsTagResult {
+    /** The detected system, or null when the workspace has no adapter. */
+    system: VcsSystem | null;
+    /** The version with no leading `v`. */
+    version: string;
+    /** True when the create command passed. */
+    created: boolean;
+    /** True when the push command passed, or when no push exists. */
+    pushed: boolean;
+    /** The commands that ran, in order. */
+    commands: string[];
+    /** The failure output, or null on success. */
+    error: string | null;
+}
+/** Create and publish a release tag with the version control system in use. */
+export declare function createVcsTag(root: string, rawVersion: string): VcsTagResult;
 /** List the local git tags of a workspace, or an empty list outside a repository. */
 export declare function readGitTags(root: string): string[];
 /** Suggest the next version that a new plan must cover. */
@@ -178,6 +224,13 @@ export interface VersionSummary {
     next_version: string | null;
     changelogs: string[];
     latest_changelog: string | null;
+    /** The detected version control system, or null when none is present. */
+    vcs_system: VcsSystem | null;
+    /** Tags from the detected system, sorted by semantic version. */
+    vcs_tags: string[];
+    /** Working-copy status lines from the detected system. */
+    vcs_status: string[];
+    /** The same tags as `vcs_tags`, kept for earlier callers. */
     git_tags: string[];
     package_tag: string | null;
     latest_tag: string | null;

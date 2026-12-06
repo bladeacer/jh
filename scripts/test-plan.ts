@@ -9,6 +9,8 @@ import {
   checkProject,
   clearVersions,
   compareSemver,
+  createVcsTag,
+  detectVcs,
   findPlanFiles,
   generateChangelog,
   JH_TO_LCCST,
@@ -18,10 +20,13 @@ import {
   parsePlan,
   parseVersionRange,
   readChangelogConfig,
+  readVcsStatus,
+  readVcsTags,
   resolveCommand,
   runQualityGate,
   selectImplTargets,
   suggestVersionRange,
+  VCS_ADAPTERS,
   versionSummary,
   writeChangelogIndex,
 } from "../src/index.ts";
@@ -702,6 +707,122 @@ check("versionSummary reports no tags outside a git repository", () => {
   assert.deepEqual(summary.git_tags, []);
   assert.equal(summary.package_tag, null);
   assert.equal(summary.latest_tag, null);
+});
+
+const ADAPTER_SAMPLES: Record<string, { tags: string; status: string }> = {
+  git: { tags: "v0.1.0\n0.2.0\n", status: " M src/a.ts\n" },
+  jj: { tags: "v0.1.0 abc123\n0.2.0 def456\n", status: "Working copy changes:\nM src/a.ts\n" },
+  hg: { tags: "tip 5:abc\nv0.1.0 3:def\n0.2.0 2:123\nnull 0:000\n", status: "M src/a.ts\n" },
+  svn: { tags: "v0.1.0/\n0.2.0/\n", status: "M       src/a.ts\n" },
+  fossil: { tags: "tip\nv0.1.0\n0.2.0\n", status: "EDITED src/a.ts\n" },
+};
+
+for (const [system, sample] of Object.entries(ADAPTER_SAMPLES)) {
+  check(`${system} adapter parses tags and status`, () => {
+    const adapter = VCS_ADAPTERS[system as keyof typeof VCS_ADAPTERS];
+    assert.equal(adapter.system, system);
+    assert.deepEqual(adapter.parseTags(sample.tags), ["v0.1.0", "0.2.0"]);
+    assert.ok(adapter.parseStatus(sample.status).length > 0);
+  });
+}
+
+check("vcs adapters build create and push commands", () => {
+  assert.deepEqual(VCS_ADAPTERS.git.createTag("0.3.0"), [
+    "git", "tag", "-a", "v0.3.0", "-m", "0.3.0",
+  ]);
+  assert.deepEqual(VCS_ADAPTERS.git.pushTag("0.3.0"), ["git", "push", "origin", "v0.3.0"]);
+  assert.deepEqual(VCS_ADAPTERS.jj.createTag("0.3.0"), ["jj", "tag", "set", "v0.3.0"]);
+  assert.deepEqual(VCS_ADAPTERS.jj.pushTag("0.3.0"), [
+    "jj", "git", "push", "--tag", "v0.3.0", "--remote", "origin",
+  ]);
+  assert.deepEqual(VCS_ADAPTERS.hg.createTag("0.3.0"), ["hg", "tag", "v0.3.0"]);
+  assert.deepEqual(VCS_ADAPTERS.hg.pushTag("0.3.0"), ["hg", "push"]);
+  assert.deepEqual(VCS_ADAPTERS.svn.createTag("0.3.0"), [
+    "svn", "copy", "^/trunk", "^/tags/v0.3.0", "-m", "Release v0.3.0",
+  ]);
+  assert.equal(VCS_ADAPTERS.svn.pushTag("0.3.0"), null);
+  assert.deepEqual(VCS_ADAPTERS.fossil.createTag("0.3.0"), [
+    "fossil", "tag", "add", "v0.3.0", "current",
+  ]);
+  assert.deepEqual(VCS_ADAPTERS.fossil.pushTag("0.3.0"), ["fossil", "push"]);
+});
+
+check("detectVcs prefers jj over a colocated git directory", () => {
+  const root = tempProject({});
+  fs.mkdirSync(path.join(root, ".jj"));
+  fs.mkdirSync(path.join(root, ".git"));
+  assert.equal(detectVcs(root)?.system, "jj");
+});
+
+check("detectVcs finds each supported system and none in a plain directory", () => {
+  for (const marker of [".git", ".hg", ".svn", ".fossil", "_FOSSIL_"]) {
+    const root = tempProject({});
+    if (marker === ".fossil" || marker === "_FOSSIL_") {
+      fs.writeFileSync(path.join(root, marker), "");
+    } else {
+      fs.mkdirSync(path.join(root, marker));
+    }
+    assert.ok(detectVcs(root), `Missing adapter for ${marker}`);
+  }
+  assert.equal(detectVcs(tempProject({})), null);
+});
+
+/** Put a fake VCS executable first on PATH and return a restore function. */
+function fakeVcs(name: string, body: string): () => void {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "jh-vcs-bin-"));
+  fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  const original = process.env.PATH;
+  process.env.PATH = `${bin}:${original ?? ""}`;
+  return () => {
+    process.env.PATH = original;
+  };
+}
+
+check("readVcsTags and readVcsStatus use the detected system", () => {
+  const root = tempProject({});
+  fs.mkdirSync(path.join(root, ".hg"));
+  const restore = fakeVcs(
+    "hg",
+    "case \"$1\" in\n" +
+      "  tags) printf '%s\\n' 'tip 5:abc' 'v0.1.0 3:def' '0.2.0 2:123' ;;\n" +
+      "  status) printf '%s\\n' 'M src/a.ts' ;;\n" +
+      "esac",
+  );
+  try {
+    assert.deepEqual(readVcsTags(root), ["v0.1.0", "0.2.0"]);
+    assert.deepEqual(readVcsStatus(root), ["M src/a.ts"]);
+    const summary = versionSummary(root);
+    assert.equal(summary.vcs_system, "hg");
+    assert.deepEqual(summary.vcs_tags, ["v0.1.0", "0.2.0"]);
+    assert.deepEqual(summary.git_tags, ["v0.1.0", "0.2.0"]);
+    assert.deepEqual(summary.vcs_status, ["M src/a.ts"]);
+  } finally {
+    restore();
+  }
+});
+
+check("createVcsTag runs the detected system's create and push commands", () => {
+  const root = tempProject({});
+  fs.mkdirSync(path.join(root, ".hg"));
+  const log = path.join(root, "commands.log");
+  const restore = fakeVcs("hg", `printf '%s\\n' "$*" >> ${JSON.stringify(log)}`);
+  try {
+    const result = createVcsTag(root, "v0.2.0");
+    assert.equal(result.system, "hg");
+    assert.equal(result.version, "0.2.0");
+    assert.equal(result.created, true);
+    assert.equal(result.pushed, true);
+    assert.deepEqual(fs.readFileSync(log, "utf-8").trim().split("\n"), ["tag v0.2.0", "push"]);
+  } finally {
+    restore();
+  }
+});
+
+check("createVcsTag reports an error without a detected system", () => {
+  const result = createVcsTag(tempProject({}), "0.2.0");
+  assert.equal(result.system, null);
+  assert.equal(result.created, false);
+  assert.match(result.error ?? "", /No supported version control system/);
 });
 
 const COMPACT_SUFFIXES = ["-beta", "-alpha", "-rc", "-beta-1", "-alpha-2", "-rc-3"];

@@ -1118,21 +1118,205 @@ function readPackageVersion(root: string): string | null {
   }
 }
 
-/** List the local git tags of a workspace, or an empty list outside a repository. */
-export function readGitTags(root: string): string[] {
+// --- Version control adapters ------------------------------------------
+
+/** The version control systems that jh can read. */
+export type VcsSystem = "git" | "jj" | "hg" | "svn" | "fossil";
+
+/** One system's commands and parsers for tags and working-copy status. */
+export interface VcsAdapter {
+  /** The canonical name of the system. */
+  readonly system: VcsSystem;
+  /** Workspace paths that mark the presence of the system. */
+  readonly markers: readonly string[];
+  /** Command that lists tag names. */
+  readonly listTags: readonly string[];
+  /** Command that lists working-copy changes. */
+  readonly listStatus: readonly string[];
+  /** Build the command that creates a release tag. */
+  createTag(version: string): string[];
+  /** Build the command that publishes a release tag, or null when none exists. */
+  pushTag(version: string): string[] | null;
+  /** Extract tag names from the output of `listTags`. */
+  parseTags(output: string): string[];
+  /** Extract status lines from the output of `listStatus`. */
+  parseStatus(output: string): string[];
+}
+
+/** Trim each output line and drop the empty ones. */
+function vcsLines(output: string): string[] {
+  return output
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+/** Keep the first token of each output line. */
+function vcsFirstTokens(output: string): string[] {
+  return vcsLines(output)
+    .map((line) => line.split(/\s+/)[0])
+    .filter(Boolean);
+}
+
+/** Drop the pseudo-tags that hg and fossil add to their listings. */
+function vcsRealTags(names: string[]): string[] {
+  return names.filter((name) => name !== "tip" && name !== "null");
+}
+
+/** The adapters in detection order. A colocated jj workspace wins over git. */
+export const VCS_ADAPTERS: Record<VcsSystem, VcsAdapter> = {
+  jj: {
+    system: "jj",
+    markers: [".jj"],
+    listTags: ["jj", "tag", "list"],
+    listStatus: ["jj", "status"],
+    createTag: (version) => ["jj", "tag", "set", `v${version}`],
+    pushTag: (version) => ["jj", "git", "push", "--tag", `v${version}`, "--remote", "origin"],
+    parseTags: (output) => vcsFirstTokens(output),
+    parseStatus: (output) => vcsLines(output),
+  },
+  hg: {
+    system: "hg",
+    markers: [".hg"],
+    listTags: ["hg", "tags"],
+    listStatus: ["hg", "status"],
+    createTag: (version) => ["hg", "tag", `v${version}`],
+    pushTag: () => ["hg", "push"],
+    parseTags: (output) => vcsRealTags(vcsFirstTokens(output)),
+    parseStatus: (output) => vcsLines(output),
+  },
+  svn: {
+    system: "svn",
+    markers: [".svn"],
+    listTags: ["svn", "ls", "^/tags"],
+    listStatus: ["svn", "status"],
+    createTag: (version) => [
+      "svn", "copy", "^/trunk", `^/tags/v${version}`, "-m", `Release v${version}`,
+    ],
+    pushTag: () => null,
+    parseTags: (output) =>
+      vcsRealTags(
+        vcsLines(output)
+          .map((line) => line.replace(/\/+$/, "").split("/")[0])
+          .filter(Boolean),
+      ),
+    parseStatus: (output) => vcsLines(output),
+  },
+  fossil: {
+    system: "fossil",
+    markers: [".fossil", "_FOSSIL_"],
+    listTags: ["fossil", "tag", "list"],
+    listStatus: ["fossil", "status"],
+    createTag: (version) => ["fossil", "tag", "add", `v${version}`, "current"],
+    pushTag: () => ["fossil", "push"],
+    parseTags: (output) => vcsRealTags(vcsLines(output)),
+    parseStatus: (output) => vcsLines(output),
+  },
+  git: {
+    system: "git",
+    markers: [".git"],
+    listTags: ["git", "tag", "--list"],
+    listStatus: ["git", "status", "--porcelain"],
+    createTag: (version) => ["git", "tag", "-a", `v${version}`, "-m", version],
+    pushTag: (version) => ["git", "push", "origin", `v${version}`],
+    parseTags: (output) => vcsLines(output),
+    parseStatus: (output) => vcsLines(output),
+  },
+};
+
+const VCS_DETECTION_ORDER: VcsSystem[] = ["jj", "hg", "svn", "fossil", "git"];
+
+/** Detect the version control system used by a workspace root. */
+export function detectVcs(root: string): VcsAdapter | null {
+  for (const system of VCS_DETECTION_ORDER) {
+    const adapter = VCS_ADAPTERS[system];
+    if (adapter.markers.some((marker) => fs.existsSync(path.join(root, marker)))) {
+      return adapter;
+    }
+  }
+  return null;
+}
+
+/** Run one read-only VCS command. A failed command yields empty output. */
+function vcsOutput(command: readonly string[], root: string): string {
   try {
-    const output = execFileSync("git", ["tag", "--list"], {
+    return execFileSync(command[0], command.slice(1), {
       cwd: root,
       encoding: "utf-8",
+      timeout: commandTimeout(),
+      env: { ...process.env, NO_COLOR: "1" },
       stdio: ["ignore", "pipe", "pipe"],
     });
-    return output
-      .split("\n")
-      .map((tag) => tag.trim())
-      .filter(Boolean);
   } catch {
-    return [];
+    return "";
   }
+}
+
+/** List the tags of the detected system. The caller sorts them. */
+export function readVcsTags(root: string): string[] {
+  const adapter = detectVcs(root);
+  return adapter ? adapter.parseTags(vcsOutput(adapter.listTags, root)) : [];
+}
+
+/** List the working-copy status lines of the detected system. */
+export function readVcsStatus(root: string): string[] {
+  const adapter = detectVcs(root);
+  return adapter ? adapter.parseStatus(vcsOutput(adapter.listStatus, root)) : [];
+}
+
+/** The outcome of creating and publishing a release tag. */
+export interface VcsTagResult {
+  /** The detected system, or null when the workspace has no adapter. */
+  system: VcsSystem | null;
+  /** The version with no leading `v`. */
+  version: string;
+  /** True when the create command passed. */
+  created: boolean;
+  /** True when the push command passed, or when no push exists. */
+  pushed: boolean;
+  /** The commands that ran, in order. */
+  commands: string[];
+  /** The failure output, or null on success. */
+  error: string | null;
+}
+
+/** Create and publish a release tag with the version control system in use. */
+export function createVcsTag(root: string, rawVersion: string): VcsTagResult {
+  const adapter = detectVcs(root);
+  const version = rawVersion.replace(/^v/, "");
+  if (!adapter) {
+    return {
+      system: null,
+      version,
+      created: false,
+      pushed: false,
+      commands: [],
+      error: "No supported version control system detected in the workspace.",
+    };
+  }
+  const create = adapter.createTag(version);
+  const created = runCommand(create, root);
+  if (created.code !== 0) {
+    return {
+      system: adapter.system,
+      version,
+      created: false,
+      pushed: false,
+      commands: [create.join(" ")],
+      error: created.output,
+    };
+  }
+  const commands = [create.join(" ")];
+  const push = adapter.pushTag(version);
+  const pushed = push ? runCommand(push, root).code === 0 : true;
+  if (push) commands.push(push.join(" "));
+  return { system: adapter.system, version, created: true, pushed, commands, error: null };
+}
+
+/** List the local git tags of a workspace, or an empty list outside a repository. */
+export function readGitTags(root: string): string[] {
+  const adapter = VCS_ADAPTERS.git;
+  return adapter.parseTags(vcsOutput(adapter.listTags, root));
 }
 
 /** Find the tag that names a version, with or without a `v` prefix. */
@@ -1197,6 +1381,13 @@ export interface VersionSummary {
   next_version: string | null;
   changelogs: string[];
   latest_changelog: string | null;
+  /** The detected version control system, or null when none is present. */
+  vcs_system: VcsSystem | null;
+  /** Tags from the detected system, sorted by semantic version. */
+  vcs_tags: string[];
+  /** Working-copy status lines from the detected system. */
+  vcs_status: string[];
+  /** The same tags as `vcs_tags`, kept for earlier callers. */
   git_tags: string[];
   package_tag: string | null;
   latest_tag: string | null;
@@ -1228,7 +1419,8 @@ export function versionSummary(root: string): VersionSummary {
     .sort(compareSemver);
   const suggestion = suggestVersionRange(root);
   const packageVersion = readPackageVersion(root);
-  const tags = readGitTags(root).sort(compareSemver);
+  const system = detectVcs(root);
+  const tags = readVcsTags(root).sort(compareSemver);
   return {
     package_version: packageVersion,
     plan_file: file,
@@ -1239,6 +1431,9 @@ export function versionSummary(root: string): VersionSummary {
     next_version: pending[0]?.version ?? null,
     changelogs,
     latest_changelog: changelogs.length > 0 ? changelogs[changelogs.length - 1] : null,
+    vcs_system: system?.system ?? null,
+    vcs_tags: tags,
+    vcs_status: readVcsStatus(root),
     git_tags: tags,
     package_tag: packageVersion ? tagForVersion(tags, packageVersion) : null,
     latest_tag: tags.length > 0 ? tags[tags.length - 1] : null,
@@ -2189,10 +2384,22 @@ server.registerTool(
   },
 );
 
-// --- Start transport (only when run directly, not when imported) ------
+// --- Start transport or run the release tag action ---------------------
 const isMainModule =
   process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
 if (isMainModule) {
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
+  if (process.argv[2] === "tag") {
+    const version = process.argv[3];
+    if (!version || !normalizeVersion(version)) {
+      console.error("Usage: node dist/index.js tag <major.minor.patch>");
+      process.exitCode = 1;
+    } else {
+      const result = createVcsTag(process.cwd(), version);
+      console.log(JSON.stringify(result));
+      if (!result.created || !result.pushed) process.exitCode = 1;
+    }
+  } else {
+    const transport = new StdioServerTransport();
+    await server.connect(transport);
+  }
 }

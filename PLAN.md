@@ -72,10 +72,10 @@ Files:
 - edit `Makefile`
 - edit `scripts/test-plan.ts`
 
-- [ ] Detect jj, hg, svn, and fossil in the workspace.
-- [ ] Read tags and status from the detected system.
-- [ ] Make the tag target use the detected VCS.
-- [ ] Add a unit test for each adapter.
+- [x] Detect jj, hg, svn, and fossil in the workspace.
+- [x] Read tags and status from the detected system.
+- [x] Make the tag target use the detected VCS.
+- [x] Add a unit test for each adapter.
 
 ### docs(synergy): Document cross-skill boundaries and invocations
 
