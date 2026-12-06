@@ -65,7 +65,7 @@ Files:
 - [ ] Briefly compare with heavier frameworks in the synergy section.
 - [ ] State that PLAN.md and Git history stay human-readable and editable.
 - [ ] State that plain-text conventions give graceful degradation and no lock-in.
-- [ ] State the day-100 goal: small diffs, bounded versions, human control.
+- [ ] State the current end goal: small diffs, bounded versions, human control.
 - [ ] Record how both repos dogfood jh and lccst during development.
 
 ### docs(readme): Document the auditOnly check argument
@@ -75,3 +75,42 @@ Files:
 
 - [ ] Add `auditOnly` to the `/jh:check` row in the command table.
 - [ ] State that an audit-only check skips lccst `/verify` and the Tooling Ladder.
+
+### docs(protocol): Run bumps and checks at command points
+
+Files:
+- edit `SKILL.md`
+
+- [ ] Run `pnpm run bump <version>` when the release version for a plan changes.
+- [ ] Name the exact `/jh:<sub-command>` that owns each action in the protocol.
+- [ ] Run unit tests, the end-to-end test, and sanity checks when each is due.
+- [ ] Invoke the matching `/lccst:<sub-command>` at the same point when lccst is available.
+- [ ] Skip the lccst call and use the local command when lccst is absent.
+- [ ] Keep the one-hop rule and the `caller` marker on every cross-call.
+
+### feat(plan): Update the plan of an edited sibling project
+
+Files:
+- edit `SKILL.md`
+
+- [ ] Detect when the project being edited is not the current workspace.
+- [ ] Write the plan item into the edited project's `PLAN.md`, not the current plan.
+- [ ] Put the item in the earliest semver with no pushed release, as the plan and tags show.
+- [ ] Mark that item done after the change lands in the edited project.
+- [ ] Leave the current project's plan unchanged during a sibling edit.
+
+### feat: Cross repo setup
+
+Files:
+- edit `AGENTS.md`
+- edit `README.md`
+- edit `../lccst/AGENTS.md`
+- edit `../lccst/README.md`
+- edit `../adacovex/AGENTS.md`
+- edit `../Ada_CRDT/plan.md`
+
+- [ ] Set up both `../adacovex` and `../Ada_CRDT` to use `../lccst` and `/jh` when available.
+- [ ] Point both `AGENTS.md` files at `../jh/SKILL.md` and `../lccst/SKILL.md` for sibling work.
+- [ ] Link jh and lccst in both READMEs and describe each skill's use in a short section.
+- [ ] State in both READMEs that each skill works alone and both work well together by design.
+- [ ] Add a "for more details" link to the other repo in each README.
