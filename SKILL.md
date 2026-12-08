@@ -295,6 +295,21 @@ The `impl` tool accepts `path`, `version`, `feature`, `complete`, and `items`.
 `items` holds text fragments. Without `items`, the tool selects every pending
 item and marks every pending item of the feature.
 
+### Sibling project edits
+
+Use these rules when a requested change lands outside the current workspace.
+
+- Compare the root of the edited project with the workspace root. A different
+  root makes the edited project a sibling.
+- Write the plan item into the sibling project's `PLAN.md`. Keep the
+  workspace's `PLAN.md` unchanged during the edit.
+- Read the sibling plan and the VCS tags of that project. Put the new item in
+  the earliest semver that the plan lists and no tag names. A tag matches with
+  or without the `v` prefix. When every planned version has a tag, add the next
+  patch version to the sibling plan.
+- Mark the item done in the sibling plan only after the change and its check
+  pass in that project.
+
 ## /jh:check
 
 Check the plan and the code.

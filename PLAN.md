@@ -118,11 +118,11 @@ Files:
 Files:
 - edit `SKILL.md`
 
-- [ ] Detect when the project being edited is not the current workspace.
-- [ ] Write the plan item into the edited project's `PLAN.md`, not the current plan.
-- [ ] Put the item in the earliest semver with no pushed release, as the plan and tags show.
-- [ ] Mark that item done after the change lands in the edited project.
-- [ ] Leave the current project's plan unchanged during a sibling edit.
+- [x] Detect when the project being edited is not the current workspace.
+- [x] Write the plan item into the edited project's `PLAN.md`, not the current plan.
+- [x] Put the item in the earliest semver with no pushed release, as the plan and tags show.
+- [x] Mark that item done after the change lands in the edited project.
+- [x] Leave the current project's plan unchanged during a sibling edit.
 
 ### feat: Cross repo setup
 
