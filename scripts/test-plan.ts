@@ -964,11 +964,20 @@ await checkAsync("checkProject uses the local gate when lccst is absent", async 
   assert.equal(result.passed, true);
 });
 
+function readOptionalSkill(file: string): string | null {
+  return fs.existsSync(file) ? fs.readFileSync(file, "utf-8") : null;
+}
+
 const jhSkill = fs.readFileSync(path.join(process.cwd(), "SKILL.md"), "utf-8");
-const lccstSkill = fs.readFileSync(
-  path.join(process.cwd(), "..", "lccst", "SKILL.md"),
-  "utf-8",
-);
+const lccstSkill = readOptionalSkill(path.join(process.cwd(), "..", "lccst", "SKILL.md"));
+
+check("an absent sibling skill returns null", () => {
+  const root = tempProject({});
+  assert.equal(readOptionalSkill(path.join(root, "missing.md")), null);
+  const present = path.join(root, "present.md");
+  fs.writeFileSync(present, "name: lccst\n", "utf-8");
+  assert.equal(readOptionalSkill(present), "name: lccst\n");
+});
 
 function parseSkillCommands(content: string): string[] {
   const match = /enum:\s*\[([^\]]+)\]/.exec(content);
@@ -1009,25 +1018,29 @@ check("the jh cross-call map matches the jh SKILL.md table", () => {
   }
 });
 
-check("every jh mapping names a command lccst declares", () => {
-  const commands = parseSkillCommands(lccstSkill);
-  for (const targets of Object.values(JH_TO_LCCST)) {
-    for (const target of targets) {
-      assert.ok(commands.includes(target), `${target} is an lccst command`);
+if (lccstSkill === null) {
+  console.log("Skip: lccst SKILL.md is absent. Mapping drift tests need ../lccst.");
+} else {
+  check("every jh mapping names a command lccst declares", () => {
+    const commands = parseSkillCommands(lccstSkill);
+    for (const targets of Object.values(JH_TO_LCCST)) {
+      for (const target of targets) {
+        assert.ok(commands.includes(target), `${target} is an lccst command`);
+      }
     }
-  }
-});
+  });
 
-check("the lccst mapping table maps back to declared jh commands", () => {
-  const rows = parseMappingTable(lccstSkill, "## Cross-command calls");
-  const commands = parseSkillCommands(jhSkill);
-  assert.ok(rows.size > 0, "the lccst table holds mappings");
-  for (const targets of rows.values()) {
-    for (const target of targets) {
-      assert.ok(commands.includes(target), `${target} is a jh command`);
+  check("the lccst mapping table maps back to declared jh commands", () => {
+    const rows = parseMappingTable(lccstSkill, "## Cross-command calls");
+    const commands = parseSkillCommands(jhSkill);
+    assert.ok(rows.size > 0, "the lccst table holds mappings");
+    for (const targets of rows.values()) {
+      for (const target of targets) {
+        assert.ok(commands.includes(target), `${target} is a jh command`);
+      }
     }
-  }
-});
+  });
+}
 
 check("lccst call arguments carry the one-hop marker", () => {
   assert.deepEqual(lccstCallArguments("/tmp/project", true), {
