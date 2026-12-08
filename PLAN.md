@@ -1,20 +1,5 @@
 # PLAN
 
-## v0.7.2
-
-### fix(tests): Skip lccst mapping tests without a sibling checkout
-
-Files:
-- edit `scripts/test-plan.ts`
-
-Check: make test_unit
-
-- [x] Read the sibling `../lccst/SKILL.md` only when that file exists.
-- [x] Report a missing sibling skill as a skip, not as a pass.
-- [x] Run both mapping drift tests when the sibling skill is present.
-- [x] Add a unit test for the missing-file path.
-- [x] Reproduce the CI failure without a sibling checkout and confirm the fix.
-
 ## v0.8.0
 
 ### feat(benchmark): Compare plans with and without jh
