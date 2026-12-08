@@ -134,8 +134,8 @@ Files:
 - edit `../adacovex/AGENTS.md`
 - edit `../Ada_CRDT/plan.md`
 
-- [ ] Set up both `../adacovex` and `../Ada_CRDT` to use `../lccst` and `/jh` when available.
-- [ ] Point both `AGENTS.md` files at `../jh/SKILL.md` and `../lccst/SKILL.md` for sibling work.
-- [ ] Link jh and lccst in both READMEs and describe each skill's use in a short section.
-- [ ] State in both READMEs that each skill works alone and both work well together by design.
-- [ ] Add a "for more details" link to the other repo in each README.
+- [x] Set up both `../adacovex` and `../Ada_CRDT` to use `../lccst` and `/jh` when available.
+- [x] Point both `AGENTS.md` files at `../jh/SKILL.md` and `../lccst/SKILL.md` for sibling work.
+- [x] Link jh and lccst in both READMEs and describe each skill's use in a short section.
+- [x] State in both READMEs that each skill works alone and both work well together by design.
+- [x] Add a "for more details" link to the other repo in each README.

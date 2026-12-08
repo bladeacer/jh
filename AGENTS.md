@@ -88,6 +88,13 @@ the component scopes. A legacy `jh-<version>.md` file stays usable, but
 A small change can use the commands directly. For a multi-version change,
 write the plan first.
 
+## Planning and verification skills
+
+Use `../jh/SKILL.md` for planning, implementation, version suggestions, and
+commit message suggestions. Use `../lccst/SKILL.md` for verification and commit
+clustering. Read these paths directly when no skill is installed in the host.
+A harness-installed skill or MCP server takes priority over the local files.
+
 ## Structural Invariants
 
 - **Single responsibility.** `src/index.ts` holds the whole server, as

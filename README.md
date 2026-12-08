@@ -186,6 +186,15 @@ versions, and human control. Both repos dogfood jh and lccst during
 development. For more details, see the
 [lccst repository](https://github.com/bladeacer/lccst).
 
+### From another project's AGENTS.md
+
+An agent in a sibling project can invoke jh without a host install. Point that
+project's `AGENTS.md` at `../jh/SKILL.md` for planning, implementation, and
+version and commit message guidance. Point it at `../lccst/SKILL.md` for
+verification and commit clustering. Read those local paths when no skill loader
+is available. A harness-installed skill or MCP server takes priority over the
+local files. Adjust the paths when the projects sit elsewhere on the disk.
+
 ## Worked example
 
 1. You ask: `Plan a parser for v0.2.0.`
