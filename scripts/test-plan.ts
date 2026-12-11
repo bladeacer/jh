@@ -193,6 +193,28 @@ check("auditPlan warns about a feature without file entries", () => {
   assert.ok(audit.warnings.some((warning) => warning.includes("lists no file")));
 });
 
+check("auditPlan warns about a feature heading without a commit type", () => {
+  const root = tempProject({
+    "PLAN.md":
+      "# PLAN\n\n## v0.1.0\n\n### Add parser\n\n" +
+      "Files:\n- create `src/parser.ts`\n\n- [ ] Read the tokens.\n",
+  });
+  const audit = auditPlan(root);
+  assert.ok(audit.warnings.some((warning) => warning.includes("no conventional-commit type")));
+});
+
+check("auditPlan accepts a feature heading with a type and a scope", () => {
+  const root = tempProject({
+    "PLAN.md":
+      "# PLAN\n\n## v0.1.0\n\n### feat(docs): Add parser\n\n" +
+      "Files:\n- create `src/parser.ts`\n\n- [ ] Read the tokens.\n",
+  });
+  const audit = auditPlan(root);
+  assert.ok(
+    !audit.warnings.some((warning) => warning.includes("no conventional-commit type")),
+  );
+});
+
 check("clearVersions refuses a version with an unchecked item", () => {
   const root = tempProject({ "PLAN.md": SAMPLE });
   assert.throws(() => clearVersions(root, "v0.2.0"), /unchecked item/);
