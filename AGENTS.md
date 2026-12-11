@@ -18,6 +18,10 @@ The main deliverables are one protocol specification (`SKILL.md`) and one MCP
 server (`src/index.ts`). The server holds the complete implementation in one
 file. `dist/index.js` is the tracked bundle.
 
+The `playground/` folder compares plans that a model writes with and without
+jh. It runs four variants over two lccst subprojects and keeps every output
+`PLAN.md` for manual comparison. The playground does not score a plan.
+
 Use the canonical command names `/jh:plan`, `/jh:impl`, `/jh:check`,
 `/jh:clear`, and `/jh:version`. The MCP tools use the same names without the
 `/jh:` prefix. Changelogs use `docs/changelogs/v<version>.md` by default. An
@@ -51,9 +55,12 @@ project command exists.
 make build          # Bundle src/index.ts -> dist/index.js.
 make typecheck      # Check the TypeScript types.
 make lint           # Alias for: make typecheck.
-make test           # Run unit and MCP integration tests.
+make test           # Run unit, benchmark setup, and MCP integration tests.
 make test_unit      # Run plan parser, impl, clear, and tooling tests.
 make test_mcp       # Build, then run the MCP integration test.
+make test_bench_setup # Check the benchmark setup without a model run.
+make benchmark-free # Pick a free model, then run the plan benchmark.
+make bench-list     # List the models that the picker offers.
 make tag            # Create and push the release tag.
 make clean          # Remove dist/.
 ```
@@ -102,7 +109,8 @@ A harness-installed skill or MCP server takes priority over the local files.
   need.
 - **Plan file fidelity.** The parser, the skill, and the tests use the same
   format: version headings, feature headings, `Files:` blocks, and checkbox
-  items.
+  items. A feature heading starts with a conventional-commit type and an
+  optional scope, because it supplies the commit subject at `/jh:clear`.
 - **One reply envelope.** Every MCP tool returns `success`, `step`, `payload`,
   and `next_action`. An error uses `success: false` and `payload.error`.
 - **No hidden state.** The plan file is the state. Do not add a state

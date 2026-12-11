@@ -186,6 +186,38 @@ versions, and human control. Both repos dogfood jh and lccst during
 development. For more details, see the
 [lccst repository](https://github.com/bladeacer/lccst).
 
+## Playground and evaluation
+
+The playground asks a model to write a plan for an lccst subproject change. It
+compares four variants: `plain`, `jh`, `lccst`, and `jh-lccst`. The two
+subprojects are `python-http-server` and `go-login-crud`. Every run holds one
+session per subproject and variant, so it holds eight sessions.
+
+```bash
+make benchmark-free     # Pick a free model, then write the plans.
+make bench-list         # List the models that the picker offers.
+make test_bench_setup   # Check the run matrix without a model run.
+```
+
+The picker lists the models that each harness offers and presents a fuzzy
+search. Type part of a model name and press Enter to select one. Without
+`fzf`, the picker asks for a filter and a number instead. The picker offers a
+model only when it can call tools and read and write text, and when it costs
+no tokens. Set `BENCH_ALL_MODELS=1` to offer every model that can do the work.
+Set `BENCH_PICK=0` and pass `HARNESS`, `PROVIDER`, `MODEL_NAME`, and
+`BENCH_MODEL_ID` to choose a model without the picker.
+
+The run happens in a clean room outside the repository. It seeds both skills,
+the guide, the traps, and the prompt. The seeded instructions carry a token
+that the model must state. No rubric reaches the clean room.
+
+The scanner does not score a plan. It copies every output `PLAN.md` into the
+report folder for manual comparison and writes a report with the file paths,
+line counts, and token counts. Plans differ per model. Read enough runs to see
+whether jh gives scoped, readable plans. See
+[`playground/README.md`](playground/README.md) for the method and the report
+header.
+
 ### From another project's AGENTS.md
 
 An agent in a sibling project can invoke jh without a host install. Point that
@@ -205,7 +237,7 @@ local files. Adjust the paths when the projects sit elsewhere on the disk.
 
 ## v0.2.0
 
-### Add plan parser
+### feat: Add plan parser
 
 Files:
 - create `src/plan.ts`
@@ -223,7 +255,9 @@ Files:
 ## The plan file
 
 `PLAN.md` is the whole plan. jh refuses a second `*plan.md` file. A version
-holds `###` features. Each feature has a `Files:` block and checkbox items.
+holds `###` features. A feature heading starts with a conventional-commit
+type and, when one applies, a scope, such as `### feat: Add the parser`. Each
+feature has a `Files:` block and checkbox items.
 An item is done only when its code and check pass. A version is complete when
 every item under it is checked. An empty `PLAN.md` is valid. It means the
 project holds no pending work, and `/jh:plan` suggests the next version.
@@ -272,8 +306,8 @@ subject under 72 characters. Use only a scope listed in `commit.scopes` in
 `.jh.toml`. The body names the cleared plan version and states `MAJOR` when
 the feature breaks the plan format or the command protocol.
 
-jh suggests messages only. The feature heading is the commit theme and prefix.
-Checked items are optional body context. lccst decides which files form each
+jh suggests messages only. The feature heading is the commit subject, so it
+carries the type. Checked items are optional body context. lccst decides which files form each
 atomic commit, how to split them, and the stage order when both skills are
 available. lccst adapts the scope to each directory cluster and orders
 clusters as config, implementation, tests, then docs. Without lccst, jh skips
@@ -294,7 +328,9 @@ policy. Run `make build`, `make lint`, and `make test` before a change.
 
 `make test_mcp` runs an end-to-end test. A text-in/text-out client sends
 JSON-RPC frames to the MCP server and reads the `jh` prompt. No LLM session
-runs in the test.
+runs in the test. `make test_bench_setup` checks the benchmark run matrix,
+the seeded documents, both scanners, and the model picker. No model runs in
+that check either.
 
 The documentation follows the vendored
 [`skills/simple-english/SKILL.md`](skills/simple-english/SKILL.md) rules. See

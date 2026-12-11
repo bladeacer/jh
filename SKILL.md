@@ -128,7 +128,7 @@ checks each version with `make test`.
 
 ## v0.2.0
 
-### Add plan parser
+### feat: Add plan parser
 
 Files:
 - create `src/plan.ts`
@@ -144,7 +144,7 @@ Check: make test_unit
 
 - [ ] Read version headings, feature headings, and checkbox items.
 
-### Document the plan format
+### docs: Document the plan format
 
 Files:
 - edit `README.md`
@@ -153,7 +153,7 @@ Files:
 
 ## v0.3.0
 
-### Add changelog writer
+### feat: Add changelog writer
 
 Files:
 - create `src/changelog.ts`
@@ -169,7 +169,12 @@ Rules:
 - The file starts with `# PLAN`.
 - One `## vX.Y.Z` heading for each planned release. Order the versions in
   ascending order.
-- One `###` feature heading for each coherent change.
+- One `###` feature heading for each coherent change. Start the heading with a
+  conventional-commit type and, when one applies, a scope, such as
+  `### feat: Add the plan parser` or `### docs(plan): Adopt the plan
+  conventions`. The heading supplies the commit subject at `/jh:clear`, so the
+  type belongs here rather than in a later step. `/jh:check` warns about a
+  heading with no type.
 - A `Files:` block follows each feature heading. Each bullet starts with
   `create`, `edit`, `delete`, or `move`. A move names the source and the
   destination, separated by `->`.
@@ -368,8 +373,8 @@ The `clear` tool accepts `path`, `version`, and `dryRun`.
 
 ### Commit message suggestion
 
-Build the subject from the feature heading. Keep the subject under 72
-characters. Shorten a long heading without losing its verb. Write the subject
+Build the subject from the feature heading, which starts with its type. Keep
+the subject under 72 characters. Shorten a long heading without losing its verb. Write the subject
 in British English and start it with a verb. Use only a scope listed in
 `commit.scopes` in `.jh.toml`. When the heading names no listed scope, omit the
 scope.
