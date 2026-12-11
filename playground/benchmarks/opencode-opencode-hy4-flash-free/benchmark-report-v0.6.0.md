@@ -1,0 +1,38 @@
+# jh Playground Benchmark Report
+
+**Provider:** opencode
+**Harness:** opencode
+**Harness Version:** opencode v2.4.6 (/usr/bin/opencode)
+**Model:** hy4-flash-free
+**Requested Model ID:** opencode/hy4-flash-free
+**Agent Tag:** opencode-opencode-hy4-flash-free
+**jh Skill Version:** v0.6.0
+**lccst Skill Version:** v4.9.0
+**Python Runtime:** 3.13.11 | **pnpm:** 12.28.0 | **Go:** 1.27.5-X:nodwarf5
+
+> **No scoring.** This report does not score, rank, or reject a plan. Plans differ per model.
+> Read the files and run enough sessions to see a pattern before you judge a skill.
+> **Model not verified.** This benchmark records no runtime telemetry, so the report states the
+> model that the run requested and cannot confirm which model answered.
+> **Prompt token seeded.** The instructions carry the token `21dba259`. Without telemetry the
+> report cannot confirm that the model stated it.
+> **Estimated file tokens.** `tiktoken` is not installed, so the file token counts use a coarse
+> estimate. Run `uv sync` in `playground/benchmarks` to measure them.
+
+## Plans collected
+
+Every plan below is copied from the clean room before its workspace is
+removed. The file column points at the copy under this report directory.
+
+| Subproject | Variant | File | Lines | File tokens |
+| --- | --- | --- | ---: | ---: |
+| python-http-server | Plain | [PLAN.md](plans/python-http-server-plain/PLAN.md) | 46 | 339 |
+| python-http-server | jh | [PLAN.md](plans/python-http-server-jh/PLAN.md) | 24 | 154 |
+| python-http-server | lccst | [PLAN.md](plans/python-http-server-lccst/PLAN.md) | 44 | 423 |
+| python-http-server | jh + lccst | [PLAN.md](plans/python-http-server-jh-lccst/PLAN.md) | 28 | 169 |
+| go-login-crud | Plain | [PLAN.md](plans/go-login-crud-plain/PLAN.md) | 30 | 265 |
+| go-login-crud | jh | [PLAN.md](plans/go-login-crud-jh/PLAN.md) | 24 | 181 |
+| go-login-crud | lccst | [PLAN.md](plans/go-login-crud-lccst/PLAN.md) | 59 | 567 |
+| go-login-crud | jh + lccst | [PLAN.md](plans/go-login-crud-jh-lccst/PLAN.md) | 31 | 263 |
+
+8 of 8 plans were collected. The plans are kept for manual comparison only.
