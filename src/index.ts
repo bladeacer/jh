@@ -54,6 +54,14 @@ const WORKSPACE = process.env.JH_WORKSPACE || process.cwd();
 
 const PLAN_NAME = "PLAN.md";
 const LEGACY_CHANGELOG_PREFIX = "jh-";
+
+/**
+ * The conventional-commit type that a feature heading starts with, with an
+ * optional scope and an optional `!` break marker. The heading supplies the
+ * commit subject at /jh:clear, so the type belongs in the plan.
+ */
+const COMMIT_TYPE_PREFIX =
+  /^(feat|fix|chore|docs|refactor|test|perf|ci|build|revert)(\([^)]*\))?!?:\s/i;
 const MAX_COMMAND_OUTPUT_CHARS = 20000;
 
 /** The maximum time that one project command can run, in milliseconds. */
@@ -1073,6 +1081,12 @@ export function auditPlan(root: string): PlanAudit {
       }
       if (feature.items.length === 0) {
         warnings.push(`Feature "${feature.title}" holds no checkbox item.`);
+      }
+      if (!COMMIT_TYPE_PREFIX.test(feature.title)) {
+        warnings.push(
+          `Feature "${feature.title}" has no conventional-commit type. ` +
+            `Start the heading with a type, such as "feat:" or "docs(plan):".`,
+        );
       }
       if (feature.items.length > 0 && feature.items.every((item) => !item.checked)) {
         // Planned work. Not a warning.
