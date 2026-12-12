@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Rebuild the benchmark table in README.md from the copied plans.
 
-The table holds no score. It links to every output `PLAN.md`, so a reader can
-compare the plans by hand. The scanner copies the plans under
+The table holds no score. It links to every versioned plan file, so a reader
+can compare the plans by hand. The scanner copies the plans under
 `playground/benchmarks/<tag>/plans/` before it removes the clean room.
 """
 
@@ -47,12 +47,15 @@ def collect_rows(directory=REPORTS):
         plans = tag_dir / "plans"
         for subproject in SUBPROJECTS:
             for variant in VARIANTS:
-                plan = plans / f"{subproject}-{variant}" / "PLAN.md"
+                folder = plans / f"{subproject}-{variant}"
+                candidates = sorted(folder.glob("PLAN-v*.md"))
+                plan = candidates[0] if candidates else folder / "PLAN.md"
                 if plan.is_file():
                     rows.append({
                         "tag": tag_dir.name,
                         "subproject": subproject,
                         "variant": variant,
+                        "name": plan.name,
                         "plan": public_path(plan),
                     })
     return rows
@@ -71,7 +74,7 @@ def render_table(rows):
     for row in rows:
         lines.append(
             f"| `{row['tag']}` | {row['subproject']} | "
-            f"{VARIANT_LABELS[row['variant']]} | [PLAN.md]({row['plan']}) |"
+            f"{VARIANT_LABELS[row['variant']]} | [{row['name']}]({row['plan']}) |"
         )
     if not rows:
         lines.append("| _No plans yet_ | | | |")
@@ -92,14 +95,15 @@ def self_test():
     """Check collection and rendering without touching the README."""
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
-        plan = root / "sample-tag" / "plans" / "python-http-server-plain" / "PLAN.md"
+        plan = root / "sample-tag" / "plans" / "python-http-server-plain" / "PLAN-v0.6.0.md"
         plan.parent.mkdir(parents=True)
         plan.write_text("# PLAN\n", encoding="utf-8")
         rows = collect_rows(root)
     assert len(rows) == 1
     assert rows[0]["variant"] == "plain"
+    assert rows[0]["name"] == "PLAN-v0.6.0.md"
     rendered = render_table(rows)
-    assert "PLAN.md" in rendered
+    assert "PLAN-v0.6.0.md" in rendered
     assert "/100" not in rendered
     print("Benchmark table self-test passed.")
 

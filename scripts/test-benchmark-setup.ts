@@ -86,6 +86,7 @@ check("the jh runner holds two subprojects and four variants", () => {
   assert.ok(!source.includes("def compute_robustness_score"), "the runner scores a plan");
   assert.ok(!source.includes("SCORE_PASSED"), "the runner scores a plan");
   assert.match(source, /shutil\.copyfile/, "the runner does not copy the plans");
+  assert.match(source, /PLAN-\{version\}\.md/, "the runner does not version the plans");
 });
 
 check("the jh documents describe the four variants and no scoring", () => {
@@ -186,8 +187,8 @@ check("bench-update rebuilds an unscored table", () => {
   const table = readme.split("<!-- BENCHMARK_RESULTS_START -->")[1]
     .split("<!-- BENCHMARK_RESULTS_END -->")[0];
   assert.ok(!table.includes("/100"), "the table holds a score");
-  assert.match(table, /\[PLAN\.md\]/, "the table links to the plan files");
-  assert.equal(table.split("[PLAN.md](").length - 1, 8, "the table links every plan");
+  assert.match(table, /\[PLAN-v/, "the table links to the versioned plan files");
+  assert.equal(table.split("[PLAN-v").length - 1, 8, "the table links every plan");
 });
 
 check("both scanners parse as Python", () => {

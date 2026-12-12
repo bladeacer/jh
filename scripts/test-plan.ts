@@ -238,6 +238,26 @@ check("clearVersions writes the changelog and removes the version", () => {
   assert.match(index, /- \[0\.2\.0\]\(v0\.2\.0\.md\)/);
 });
 
+check("clearVersions removes the plan context block", () => {
+  const plan = `# PLAN
+
+Old context that must go.
+
+## v0.2.0
+
+### Add parser
+
+Files:
+- create \`src/plan.ts\`
+
+- [x] Read the plan.
+`;
+  const root = tempProject({ "PLAN.md": plan });
+  clearVersions(root, "v0.2.0");
+  const result = fs.readFileSync(path.join(root, "PLAN.md"), "utf-8");
+  assert.equal(result, "# PLAN\n");
+});
+
 check("clearVersions keeps an existing changelog", () => {
   const root = tempProject({
     "PLAN.md": SAMPLE,

@@ -15,17 +15,17 @@ if (!target || !new RegExp(`^${versionText}$`).test(target)) {
 const files = [
   {
     file: "package.json",
-    pattern: new RegExp(`"version":\\s*"${versionText}"`),
+    pattern: new RegExp(`"version":\\s*"${versionText}"`, "g"),
     replacement: `"version": "${target}"`,
   },
   {
     file: "src/index.ts",
-    pattern: new RegExp(`version:\\s*"${versionText}"`),
+    pattern: new RegExp(`version:\\s*"${versionText}"`, "g"),
     replacement: `version: "${target}"`,
   },
   {
     file: "SKILL.md",
-    pattern: new RegExp(`version:\\s*"${versionText}"`),
+    pattern: new RegExp(`version:\\s*"${versionText}"`, "g"),
     replacement: `version: "${target}"`,
   },
 ];
