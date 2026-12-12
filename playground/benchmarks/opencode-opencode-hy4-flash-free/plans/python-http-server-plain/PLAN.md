@@ -1,46 +1,34 @@
-# Plan: Validate user-create input and return HTTP 400 on invalid input
+# Plan: Input validation and 400 response on user create
 
-Subproject: `python-http-server`
-Variant: `plain`
+## Change request
 
-## Goal
-
-The server supports user create, read, update, and delete. Today the create
-operation does not reject malformed input. Add input validation to the create
-path so that invalid user-create input is answered with an HTTP 400 response
-(and a short error body) instead of being accepted or crashing the handler.
-Valid create requests must keep working, and read/update/delete are unchanged.
+Add input validation to the `python-http-server` user-create operation and
+return an HTTP 400 response when the create input is invalid. The server
+otherwise keeps its create, read, update, and delete operations unchanged.
 
 ## Files
 
-- `python-http-server/plain/src/app.py` (edit) — add input validation to the
-  user-create request handler and emit a 400 response for invalid input.
-- `python-http-server/plain/tests/test_app.py` (create or edit) — add tests for
-  invalid create input returning 400 and for valid input still succeeding.
-- `python-http-server/plain/pyproject.toml` (reference, unchanged) — manifest
-  that defines the project and its test setup.
+- `python-http-server/plain/server.py` — edit the user-create request handler
+  to validate input and emit a 400 response on failure.
+- `python-http-server/plain/tests/test_create_validation.py` — add tests that
+  exercise invalid create input and assert the 400 response.
 
-## Items
+## Items that complete the change
 
-1. Define the validation rules for user-create input: required fields present,
-   correct value types, and non-empty values for fields that must not be blank.
-2. Apply those rules at the start of the user-create handler, before any state
-   change, and return an HTTP 400 response with a descriptive error message
-   when validation fails.
-3. Leave the valid-input create path and the read, update, and delete operations
-   behaving exactly as before.
-4. Add a test that sends each class of invalid input and asserts a 400 status
-   and error body.
-5. Add a test that sends valid input and asserts the existing successful create
-   behavior is preserved.
+1. Define validation rules for the user-create payload (required fields,
+   expected types, and basic constraints such as non-empty values).
+2. Invoke validation at the start of the user-create handler before any state
+   change occurs.
+3. On invalid input, return HTTP status 400 with a clear error message instead
+   of creating the user.
+4. On valid input, preserve the existing create behavior and response.
+5. Add test cases for representative invalid inputs (missing field, wrong type,
+   empty value) asserting a 400 status and no created user.
+6. Add a test case for valid input asserting the existing successful create
+   behavior is unchanged.
 
-## Check
+## Check command
 
-Run from the variant directory:
-
+```text
+uv run python3 -m pytest tests/
 ```
-cd python-http-server/plain && uv run python3 -m pytest tests/
-```
-
-The change is complete when all tests pass, including the new invalid-input
-400 cases and the valid-input success case.

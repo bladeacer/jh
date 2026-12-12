@@ -1,59 +1,44 @@
-# Plan: Add a logout endpoint that invalidates the session token
+# PLAN
 
-Scope
-- Subproject: go-login-crud
-- Variant: lccst
-- Request: add a logout endpoint which invalidates the session token
-- Manifest: go.mod (no new dependencies; logout uses the existing stack)
-- Check command: go test ./tests/
+## v1.1.0
 
-Mapped conventions
-- Target path: go-login-crud/lccst/PLAN.md inside the current working directory.
-- Toolchain: Go 1.27 with nodwarf5 from the supplied toolchain list.
-- Tests live under tests/ with package tests.
-- /init intent: map conventions and examine the environment without changing source.
-- /tooling intent: go.mod ladder gives test go test ./tests/ (assignment command),
-  format gofmt -l ., lint go vet ./..., build go build ./... . List only; do not run.
-- lccst rules: ASCII, text lines at 100 chars or fewer, code lines at 120 or fewer.
-  One isolated change per commit. Unit tests per module and docstrings on public
-  exports. Typed errors and boundary validation at the HTTP edge. No defensive
-  control that the stated risk does not require. Lean implementation.
+### Add a logout endpoint that invalidates the session token
+
+Scope: a login system with user create, read, update, and delete operations.
+Add logout so a client can end its session and the token can no longer authenticate.
+Keep the change isolated to session state and the HTTP route. Leave the CRUD
+handlers, the manifest, and the data model unchanged.
+
+Conventions
+- Target path: go-login-crud/lccst/PLAN.md inside the current workspace.
+- Manifest: go.mod; no new dependency is expected.
+- Toolchain: Python 3.13.11 with uv 0.4+, Go 1.27 with nodwarf5,
+  Node.js 20+ with pnpm 9+ (guide.md). Go is the relevant tool here.
+- Conventions: guide.md plus the lccst /init and /tooling intent. No Makefile,
+  mise, just, Taskfile, or manifest file exists in the clean room, so the
+  tooling ladder falls to go.mod. The check command is fixed by guide.md.
 
 Files
-- Edit go-login-crud/lccst/auth/session.go: add InvalidateSession(token string)
-  error that removes the token from the active-session store and returns a typed
-  error when the token is unknown. Give the export a public docstring.
-- Edit go-login-crud/lccst/handlers/auth.go: add a Logout HTTP handler that reads
-  the token the same way login issues it, returns 401 for a missing or malformed
-  token, calls InvalidateSession, and returns 204 on success. Add a docstring.
-- Edit go-login-crud/lccst/server/routes.go: register POST /logout on the existing
-  router beside the login route.
-- Create go-login-crud/lccst/tests/logout_test.go: package tests, with unit tests
-  for logout and session invalidation.
-- No change to go.mod: the endpoint needs no new dependency.
+- go.mod (reference): manifest; confirm no new module is required. No edit planned.
+- auth/session.go (edit): add exported InvalidateToken(token string) error that
+  deletes the token from the active session store and returns a typed
+  ErrInvalidToken when the token is absent.
+- auth/handlers.go (edit): add exported LogoutHandler(w http.ResponseWriter,
+  r *http.Request) that reads the session token, calls InvalidateToken, and
+  replies 200 on success, 401 when the token is missing or unknown.
+- routes.go (edit): register POST /logout to LogoutHandler in the existing router.
+- tests/logout_test.go (create, package tests): table-driven tests that call the
+  exported handlers and session API.
 
-Change items
-- [ ] Add InvalidateSession to the session store to remove an active token and
-      return a typed error for an unknown token.
-- [ ] Add a Logout handler that validates the token at the boundary and returns
-      401 when it is missing or malformed.
-- [ ] Wire the Logout handler to InvalidateSession and return 204 on success.
-- [ ] Register POST /logout on the existing router.
-- [ ] Test that a valid token is invalidated, so a later authenticated request
-      with that token is rejected.
-- [ ] Test that a missing token returns 401 and that an unknown token returns
-      the typed error outcome.
-- [ ] Add docstrings to InvalidateSession and the Logout handler describing
-      inputs and behaviour.
+Items
+- [ ] Add a typed ErrInvalidToken error and InvalidateToken to the session module.
+- [ ] Make InvalidateToken remove the token so later authentication fails.
+- [ ] Add the exported LogoutHandler with token extraction and status responses.
+- [ ] Register the POST /logout route in the router.
+- [ ] Add Go doc comments to the new exported identifiers.
+- [ ] Add tests: logout succeeds, token is rejected after logout, missing token
+      returns 401, unknown token returns 401.
+- [ ] Run go test ./tests/ and confirm a clean pass.
 
-Boundaries
-- Add only logout and session invalidation. Login, token issuance, and user CRUD
-  stay unchanged.
-- No new dependency and no defensive control beyond token boundary validation.
-- All source stays under go-login-crud/lccst/; tests stay under tests/ in
-  package tests.
-
-Verification
-- Run go test ./tests/ from go-login-crud/lccst/ and require a pass.
-- Ladder checks to run after implementation, not during planning: gofmt -l .,
-  go vet ./..., go build ./... .
+Check command
+- go test ./tests/
