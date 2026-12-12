@@ -3,7 +3,7 @@ name: jh
 license: Apache-2.0
 metadata:
   author: bladeacer
-  version: "0.6.0"
+  version: "0.9.3"
 description: "Plan first, then implement. Writes one versioned PLAN.md with
   checkbox items and file-level intent, implements only planned work, checks
   the code, and clears completed versions into changelogs."
@@ -359,7 +359,8 @@ plan.
   `v0.2.0-beta.1.md`. It keeps an existing changelog unchanged.
 - A legacy `jh-<version>.md` file stays usable. `/jh:check` warns to rename it.
 - The action updates `docs/changelogs/index.md`.
-- The action removes the version section from `PLAN.md`.
+- The action removes the version section and the context block from
+  `PLAN.md`. Only `# PLAN` remains when no version is left.
 - The action does not change the version in `package.json`. The release step
   owns that change.
 - With no `version`, clear every completed version. With `version`, clear that

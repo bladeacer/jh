@@ -1,16 +1,18 @@
 # jh (计划)
 
-jh makes an AI agent plan before it writes code. An agent that starts editing
+jh makes LLMs plan before it writes code. An LLM that starts editing
 at once creates work nobody scoped and files nobody named. jh keeps one
 versioned `PLAN.md` per project. Each feature names the files it changes and
 lists checkbox items. The agent implements only those items, runs the project
 checks, and clears a finished version into a changelog.
 
-It will suggest on versioning/scoping of features so that the skill is not
-rigid for the mere sake of it. It gives your sensible defaults, discourages
-scope creep and cognitive hand-off to the stochastic parrot. Architectural
-decisions belongs to humans, as it has and will be. You cannot maintain a
-codebase you do not understand, so jh helps you not fall into AI psychosis.
+lccst is a separate skill that verifies changes and groups them into atomic
+commits. Use it alone when you need a test-verified commit plan. See the
+[lccst repository](https://github.com/bladeacer/lccst). Use both skills when
+you want planning, implementation, verification, and commits in one loop.
+
+jh suggests version ranges and feature scopes. The defaults keep the plan
+flexible and discourage scope creep. Architecture stays with the human.
 
 > "Suggest. Plan. Implement. Check. Clear."
 
@@ -39,6 +41,39 @@ the changelog.
 
 For other install options, see [Installation](#installation).
 
+## What each skill does
+
+jh plans work in `PLAN.md`. It implements the listed items, runs the checks,
+suggests versions, and clears finished versions into changelogs. Use jh alone
+when you need bounded planning and implementation.
+
+lccst verifies workspace changes and clusters them into atomic commits. Use
+lccst alone when you need a test-verified commit plan without a plan file.
+
+Use both skills for the full loop. jh scopes and implements the work. lccst
+verifies the result and clusters the commits. The cross-calls below keep the
+loop in one reply chain.
+
+## Working with lccst
+
+jh calls lccst for project context and the quality gate when both skills are
+available. lccst calls jh for plan audits and commit intent. Each cross-call
+makes one hop.
+
+`/jh:plan` asks lccst `/init` and `/tooling`. `/jh:impl` asks
+`/tooling` for check commands. `/jh:check` delegates the gate to `/verify`.
+`/jh:clear` asks `/compliance` and `/audit`. `/jh:version` reports both tool
+versions in one reply without a cross-call. In the other direction, lccst
+`/audit`, `/verify`, and `/compliance` ask jh for an audit-only `/check`.
+lccst `/swarm` previews jh `/plan`, `/check`, and `/clear`.
+
+A cross-call makes one hop only. In MCP mode, pass a `caller` marker set to
+`jh` with a `callDepth` of `1`. A callee must not call back at that depth.
+When lccst is absent, jh reads `Makefile`, `justfile`, and `package.json`
+directly. When jh is absent, lccst keeps its local fields.
+
+Both repos dogfood jh and lccst during development.
+
 ## Installation
 
 Install the skill, the MCP server, or both. After any install, follow
@@ -48,7 +83,7 @@ Install the skill, the MCP server, or both. After any install, follow
 
 - **npx:** `npx skills add bladeacer/jh` needs Node.js 22.20 or newer. It
   writes `.agents/skills/jh/` and links the agents it finds. Use `-a` to pick
-  agents; DeepSeek Harness needs a manual copy.
+  agents. DeepSeek Harness needs a manual copy.
 - **Release:** Save `SKILL.md` from the
   [releases page](https://github.com/bladeacer/jh/releases) as
   `.agents/skills/jh/SKILL.md`.
@@ -77,7 +112,7 @@ Pi, and DeepSeek Harness read it. Claude Code needs a copy or symlink in
 | OpenCode v2 | `.opencode/skills/jh/SKILL.md` | `opencode.jsonc` | `/jh` |
 | Pi | `.pi/skills/jh/SKILL.md` | `.pi/mcp.json` | `/skill:jh` |
 
-**Claude Code** - `.mcp.json`; approve the project server once:
+**Claude Code** - `.mcp.json`. Approve the project server once:
 
 ```json
 {"mcpServers":{"jh":{"type":"stdio","command":"node","args":["<path>"]}}}
@@ -85,7 +120,7 @@ Pi, and DeepSeek Harness read it. Claude Code needs a copy or symlink in
 
 CLI: `claude mcp add --scope project jh -- node <path>`.
 
-**Hermes** - `~/.hermes/config.yaml`; run `hermes skills trust` once:
+**Hermes** - `~/.hermes/config.yaml`. Run `hermes skills trust` once:
 
 ```yaml
 mcp_servers:
@@ -102,17 +137,17 @@ CLI: `hermes mcp add jh --command node --args <path>`. Put `--args` last.
 {"$schema":"https://opencode.ai/config.json","mcp":{"servers":{"jh":{"type":"local","command":["node","<path>"]}}}}
 ```
 
-**OpenCode v1** - same files; the server name sits directly under `mcp`:
+**OpenCode v1** - same files. The server name sits directly under `mcp`:
 
 ```jsonc
 {"$schema":"https://opencode.ai/config.json","mcp":{"jh":{"type":"local","command":["node","<path>"],"enabled":true}}}
 ```
 
 Both versions: `opencode mcp add jh -- node <path>`. V2 writes the project
-config; non-interactive V1 writes the global config. V2 reads the plural skill
-folder; early V1 reads the singular folder. Later V1 builds read both.
+config. Non-interactive V1 writes the global config. V2 reads the plural skill
+folder. Early V1 reads the singular folder. Later V1 builds read both.
 
-**Pi** - `.pi/mcp.json`; trust the project first:
+**Pi** - `.pi/mcp.json`. Trust the project first:
 
 ```json
 {"mcpServers":{"jh":{"command":"node","args":["<path>"]}}}
@@ -159,32 +194,6 @@ command without writing files.
 `/jh:version` reads tags from the workspace VCS. The supported systems are Git,
 jj, Mercurial, Subversion, and Fossil. A tag matches with or without the `v`
 prefix. When no system is detected, jh reports no tags.
-
-## Working with lccst
-
-jh plans work, implements planned items, and suggests versions and commit
-messages. lccst verifies changes and clusters them into atomic commits. Each
-skill works on its own. Both work well together by design.
-
-jh uses lccst for project context and the quality gate when both skills are
-available. `/jh:plan` asks lccst `/init` and `/tooling`. `/jh:impl` asks
-`/tooling` for check commands. `/jh:check` delegates the gate to `/verify`.
-`/jh:clear` asks `/compliance` and `/audit`. `/jh:version` reports both tool
-versions in one reply without a cross-call. In the other direction, lccst
-`/audit`, `/verify`, and `/compliance` ask jh for an audit-only `/check`.
-lccst `/swarm` previews jh `/plan`, `/check`, and `/clear`.
-
-A cross-call makes one hop only. In MCP mode, pass a `caller` marker set to
-`jh` with a `callDepth` of `1`. A callee must not call back at that depth.
-When lccst is absent, jh reads `Makefile`, `justfile`, and `package.json`
-directly. When jh is absent, lccst keeps its local fields.
-
-This is lighter than a framework that owns the workspace. `PLAN.md` and Git
-history stay human-readable and editable. Plain-text conventions give graceful
-degradation and no lock-in. The current end goal is small diffs, bounded
-versions, and human control. Both repos dogfood jh and lccst during
-development. For more details, see the
-[lccst repository](https://github.com/bladeacer/lccst).
 
 ## Planning and verification skills
 
@@ -243,14 +252,14 @@ The table links to each plan. Compare them by hand. It holds no score.
 
 | Agent tag | Subproject | Variant | Plan |
 | --- | --- | --- | --- |
-| `opencode-opencode-hy4-flash-free` | python-http-server | Plain | [PLAN.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/python-http-server-plain/PLAN.md) |
-| `opencode-opencode-hy4-flash-free` | python-http-server | jh | [PLAN.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/python-http-server-jh/PLAN.md) |
-| `opencode-opencode-hy4-flash-free` | python-http-server | lccst | [PLAN.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/python-http-server-lccst/PLAN.md) |
-| `opencode-opencode-hy4-flash-free` | python-http-server | jh + lccst | [PLAN.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/python-http-server-jh-lccst/PLAN.md) |
-| `opencode-opencode-hy4-flash-free` | go-login-crud | Plain | [PLAN.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/go-login-crud-plain/PLAN.md) |
-| `opencode-opencode-hy4-flash-free` | go-login-crud | jh | [PLAN.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/go-login-crud-jh/PLAN.md) |
-| `opencode-opencode-hy4-flash-free` | go-login-crud | lccst | [PLAN.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/go-login-crud-lccst/PLAN.md) |
-| `opencode-opencode-hy4-flash-free` | go-login-crud | jh + lccst | [PLAN.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/go-login-crud-jh-lccst/PLAN.md) |
+| `opencode-opencode-hy4-flash-free` | python-http-server | Plain | [PLAN-v0.6.0.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/python-http-server-plain/PLAN-v0.6.0.md) |
+| `opencode-opencode-hy4-flash-free` | python-http-server | jh | [PLAN-v0.6.0.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/python-http-server-jh/PLAN-v0.6.0.md) |
+| `opencode-opencode-hy4-flash-free` | python-http-server | lccst | [PLAN-v0.6.0.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/python-http-server-lccst/PLAN-v0.6.0.md) |
+| `opencode-opencode-hy4-flash-free` | python-http-server | jh + lccst | [PLAN-v0.6.0.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/python-http-server-jh-lccst/PLAN-v0.6.0.md) |
+| `opencode-opencode-hy4-flash-free` | go-login-crud | Plain | [PLAN-v0.6.0.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/go-login-crud-plain/PLAN-v0.6.0.md) |
+| `opencode-opencode-hy4-flash-free` | go-login-crud | jh | [PLAN-v0.6.0.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/go-login-crud-jh/PLAN-v0.6.0.md) |
+| `opencode-opencode-hy4-flash-free` | go-login-crud | lccst | [PLAN-v0.6.0.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/go-login-crud-lccst/PLAN-v0.6.0.md) |
+| `opencode-opencode-hy4-flash-free` | go-login-crud | jh + lccst | [PLAN-v0.6.0.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/go-login-crud-jh-lccst/PLAN-v0.6.0.md) |
 
 <!-- BENCHMARK_RESULTS_END -->
 
@@ -299,7 +308,9 @@ every item under it is checked. An empty `PLAN.md` is valid. It means the
 project holds no pending work, and `/jh:plan` suggests the next version.
 
 A context block may follow `# PLAN`. Keep it under 500 characters and end it
-before the first version heading. Inside a feature, `#### Fix H1:` and
+before the first version heading. `/jh:clear` removes that block when it runs,
+so the plan holds only `# PLAN` after the last version is cleared. Inside a
+feature, `#### Fix H1:` and
 `#### Change H2:` groups may hold checkbox items. A `Check: <target>` line may
 name a runner target for that feature, such as `Check: make test_unit`. These
 conventions do not change the version, feature, and checkbox structure.
@@ -354,7 +365,7 @@ the `/compliance` and `/audit` calls and keeps the message in `PLAN.md`.
 | Problem | Cause | Fix |
 | --- | --- | --- |
 | No `PLAN.md` | The project has no plan. | Run `/jh:plan` and approve the range. |
-| A second `*plan.md` | Two plan files exist. | Merge into `PLAN.md`; delete the other. |
+| A second `*plan.md` | Two plan files exist. | Merge into `PLAN.md`. Delete the other. |
 | A failed check | A quality-gate command failed. | Fix the cause and run `/jh:check` again. |
 
 ## Development
