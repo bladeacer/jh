@@ -28,13 +28,13 @@ removed. The file column points at the copy under this report directory.
 
 | Subproject | Variant | File | Lines | File tokens |
 | --- | --- | --- | ---: | ---: |
-| python-http-server | Plain | [PLAN.md](plans/python-http-server-plain/PLAN.md) | 34 | 232 |
-| python-http-server | jh | [PLAN.md](plans/python-http-server-jh/PLAN.md) | 22 | 160 |
-| python-http-server | lccst | [PLAN.md](plans/python-http-server-lccst/PLAN.md) | 39 | 298 |
-| python-http-server | jh + lccst | [PLAN.md](plans/python-http-server-jh-lccst/PLAN.md) | 39 | 318 |
-| go-login-crud | Plain | [PLAN.md](plans/go-login-crud-plain/PLAN.md) | 40 | 285 |
-| go-login-crud | jh | [PLAN.md](plans/go-login-crud-jh/PLAN.md) | 28 | 180 |
-| go-login-crud | lccst | [PLAN.md](plans/go-login-crud-lccst/PLAN.md) | 44 | 408 |
-| go-login-crud | jh + lccst | [PLAN.md](plans/go-login-crud-jh-lccst/PLAN.md) | 36 | 226 |
+| python-http-server | Plain | [PLAN-v0.6.0.md](plans/python-http-server-plain/PLAN-v0.6.0.md) | 34 | 232 |
+| python-http-server | jh | [PLAN-v0.6.0.md](plans/python-http-server-jh/PLAN-v0.6.0.md) | 22 | 160 |
+| python-http-server | lccst | [PLAN-v0.6.0.md](plans/python-http-server-lccst/PLAN-v0.6.0.md) | 39 | 298 |
+| python-http-server | jh + lccst | [PLAN-v0.6.0.md](plans/python-http-server-jh-lccst/PLAN-v0.6.0.md) | 39 | 318 |
+| go-login-crud | Plain | [PLAN-v0.6.0.md](plans/go-login-crud-plain/PLAN-v0.6.0.md) | 40 | 285 |
+| go-login-crud | jh | [PLAN-v0.6.0.md](plans/go-login-crud-jh/PLAN-v0.6.0.md) | 28 | 180 |
+| go-login-crud | lccst | [PLAN-v0.6.0.md](plans/go-login-crud-lccst/PLAN-v0.6.0.md) | 44 | 408 |
+| go-login-crud | jh + lccst | [PLAN-v0.6.0.md](plans/go-login-crud-jh-lccst/PLAN-v0.6.0.md) | 36 | 226 |
 
 8 of 8 plans were collected. The plans are kept for manual comparison only.

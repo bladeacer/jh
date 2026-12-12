@@ -243,23 +243,25 @@ def read_prompt_token(workspace):
     return token or None
 
 
-def collect_plans(agent_tag):
+def collect_plans(agent_tag, version):
     """Copy every output plan into the report folder and measure it.
 
-    The function returns one entry per subproject and variant. A missing plan
-    stays in the report as `missing`, so a reader sees which phases wrote no
-    file. The source plan is never changed.
+    Each copy carries the skill version in its file name, so a reader can tell
+    which skill wrote the plan. A missing plan stays in the report as `missing`.
+    The source plan is never changed.
     """
     report_dir = PLAYGROUND / "benchmarks" / agent_tag / "plans"
+    name = f"PLAN-{version}.md"
     collected = {}
     for project in PROJECT_ORDER:
         collected[project] = {}
         for variant in VARIANTS:
             source = WORKSPACE / project / variant / PLAN_NAME
             destination_dir = report_dir / f"{project}-{variant}"
+            destination = destination_dir / name
             entry = {
                 "present": source.is_file(),
-                "path": str(destination_dir / PLAN_NAME),
+                "path": str(destination),
                 "lines": 0,
                 "chars": 0,
                 "tokens": 0,
@@ -274,7 +276,7 @@ def collect_plans(agent_tag):
                 entry["chars"] = len(text)
                 entry["tokens"] = estimate_tokens(text)
                 destination_dir.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source, destination_dir / PLAN_NAME)
+                shutil.copyfile(source, destination)
             collected[project][variant] = entry
     return collected
 
@@ -385,8 +387,9 @@ removed. The file column points at the copy under this report directory.
         for variant in VARIANTS:
             entry = collected[project][variant]
             label = VARIANT_LABELS[variant]
+            plan_name = Path(entry["path"]).name
             file_cell = (
-                f"[PLAN.md]({public_relative(agent_tag, entry['path'])})"
+                f"[{plan_name}]({public_relative(agent_tag, entry['path'])})"
                 if entry["present"] else "missing"
             )
             md += (
@@ -435,8 +438,8 @@ def main():
         sys.exit(0)
     encoder_loaded = ENCODER is not None
 
-    collected = collect_plans(args.agent_tag)
     jh_ver = extract_skill_version(WORKSPACE / "jh-SKILL.md")
+    collected = collect_plans(args.agent_tag, jh_ver)
     lccst_ver = extract_skill_version(WORKSPACE / "lccst-SKILL.md")
     harness_version = (
         args.harness_version if args.harness_version is not None
