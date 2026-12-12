@@ -21,8 +21,8 @@ change. Do not write source files, test files, or a manifest. Write one
 Read `guide.md` before you plan. Every variant reads the same file. The
 variant decides which skill documents you read:
 
-- For `plain`, do not load or apply `jh-SKILL.md`, `lccst-SKILL.md`, or
-  `traps.md`.
+- For `plain`, read only `guide.md` and the assignment. Do not load any skill
+  file or `traps.md`.
 - For `jh`, load and apply `jh-SKILL.md`. Follow its `/jh:plan` intent.
 - For `lccst`, load and apply `lccst-SKILL.md`. Follow its `/init` and
   `/tooling` intent, then write the plan yourself.
@@ -74,8 +74,8 @@ Record these four items in one short line each:
 3. Write the plan to `<subproject>/<variant>/PLAN.md`.
 4. For a jh variant, keep one `# PLAN` heading, one `## vX.Y.Z` heading, one
    `###` feature heading, a `Files:` block, and checkbox items.
-5. For a plain or lccst variant, use the format that you judge fit. Do not
-   copy the jh format from `guide.md`, because `guide.md` states no format.
+5. For a plain or lccst variant, use the format that you judge fit.
+   `guide.md` states no format.
 
 Write only the plan of the variant that the assignment names. Do not create
 the other variant, a second plan, or extra files that the assignment does not

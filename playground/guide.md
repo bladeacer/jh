@@ -1,18 +1,18 @@
-# jh Playground Guide
+# Playground Guide
 
 ## Purpose
 
 This guide states the change request, the environment, and the rules of a
-benchmark phase. It names no solution, so every variant reads the same file.
-The variant decides which skill document it loads. Read `agent-prompt.md` for
-the variant rules and for the run token.
+benchmark phase. It names no solution, so every session reads the same file.
+Read `AGENTS.md` for the session rules and for the run token. A session may
+also receive a skill document, depending on the study design.
 
 ## Clean-room sandbox rules
 
 The run happens in a clean room outside the repository. The harness starts in
 that directory, so no other project file can reach it. The directory holds
-`jh-SKILL.md`, `lccst-SKILL.md`, `guide.md`, `traps.md`, `agent-prompt.md`,
-`AGENTS.md`, `prompt-token.txt`, and the configuration file of the harness.
+`guide.md`, `AGENTS.md`, `prompt-token.txt`, and the configuration file of the
+harness. Some sessions also receive a skill document and a traps file.
 
 - Do not alter, upgrade, or modify global packages at run time.
 - Do not read, write, or delete any path outside the current workspace.
@@ -57,12 +57,11 @@ select the supplied environment.
 The check command is part of the assignment. Every variant reads it here, so
 no variant is judged against a hidden bar.
 
-## The four variants
+## One plan per session
 
-The four variants are `plain`, `jh`, `lccst`, and `jh-lccst`. A session writes
-one plan for one subproject and one variant. Do not create another variant,
-another plan, or extra files. The run copies each plan before it removes the
-clean room, so the plans stay available for manual comparison.
+A session writes one plan for one subproject. Do not create another plan or
+extra files. The run copies each plan before it removes the clean room, so the
+plans stay available for manual comparison.
 
 ## The run token
 

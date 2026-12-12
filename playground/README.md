@@ -50,8 +50,13 @@ cd ../..
 ## Running the evaluation
 
 ```bash
-make benchmark-free     # Pick a free model, then run the evaluation.
-make bench-list         # List the models that the picker offers.
+make benchmark-free     # Pick a model, then run the full benchmark.
+make bench-list         # List the agentic models that the picker offers.
+make bench-model        # Check that the harness offers the pinned model.
+make benchmark-dryrun   # Build MCPs & verify connectivity (no agent session).
+make bench-report       # Collect plans & write the report.
+make bench-update       # Regenerate the README benchmark table.
+make bench-cleanup      # Remove the workspace of a run.
 ```
 
 The scanner accepts an explicit run when no picker is wanted:
@@ -117,15 +122,21 @@ the assignment. The variant decides which documents it loads:
 
 | Variant | Documents | What it writes |
 | --- | --- | --- |
-| `plain` | `guide.md` only | A plan in its own format |
-| `jh` | `guide.md` and `jh-SKILL.md` | A plan in the jh plan format |
-| `lccst` | `guide.md` and `lccst-SKILL.md` | A plan in its own format |
+| `plain` | `agent-prompt-plain.md` and `guide.md` | A plan in its own format |
+| `jh` | `agent-prompt.md`, `guide.md`, `jh-SKILL.md` | A plan in the jh plan format |
+| `lccst` | `agent-prompt.md`, `guide.md`, `lccst-SKILL.md` | A plan in its own format |
 | `jh-lccst` | Both skills and `traps.md` | A plan in the jh plan format |
 
-All four variants write to `<subproject>/<variant>/PLAN.md`. The clean room
-holds both skill files. It never holds this README, because this file states
-the method of the study. `make test_bench_setup` checks that the seeded set
-holds no scoring terms.
+All four variants write to `<subproject>/<variant>/PLAN.md`. The run seeds the
+plain assignment and the neutral guide first, and launches both plain sessions
+before it seeds any skill document. A plain session therefore sees no skill
+file, no traps file, no skill name in the harness config, and no variant name
+in its task. It receives only the change request, so the report shows how the
+model and provider write a plan on their own.
+
+The clean room never holds this README, because this file states the method of
+the study. `make test_bench_setup` checks that the plain documents hold no
+skill name and that the seeded set holds no scoring terms.
 
 ## Why the study does not score a plan
 
