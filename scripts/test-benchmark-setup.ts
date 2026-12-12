@@ -57,8 +57,10 @@ check("the planned files exist", () => {
     "playground/README.md",
     "playground/guide.md",
     "playground/agent-prompt.md",
+    "playground/agent-prompt-plain.md",
     "playground/benchmarks/run_benchmark.py",
     "scripts/benchmark-picker.ts",
+    "scripts/update_readme_benchmarks.py",
     "scripts/test-benchmark-setup.ts",
   ]) {
     assert.ok(fs.existsSync(path.join(ROOT, relative)), `${relative} is missing`);
@@ -110,6 +112,11 @@ check("the jh Makefile pins the run matrix and the picker", () => {
   assert.match(makefile, /BENCH_VARIANTS := plain jh lccst jh-lccst/);
   assert.match(makefile, /benchmark-free:/);
   assert.match(makefile, /bench-list:/);
+  assert.match(makefile, /bench-model:/);
+  assert.match(makefile, /benchmark-dryrun:/);
+  assert.match(makefile, /bench-report:/);
+  assert.match(makefile, /bench-update:/);
+  assert.match(makefile, /bench-cleanup:/);
   assert.match(makefile, /jh-SKILL\.md/);
   assert.match(makefile, /lccst-SKILL\.md/);
   const manifest = JSON.parse(read("package.json"));
@@ -126,12 +133,14 @@ check("the jh dry run expands to eight clean session launches", () => {
   assert.equal(announcements, SUBPROJECTS.length * VARIANTS.length);
   for (const subproject of SUBPROJECTS) {
     for (const variant of VARIANTS) {
-      const prompt = `Write a plan for the ${subproject} subproject change for the ${variant} variant only`;
+      const prompt = variant === "plain"
+        ? `Write a plan for the ${subproject} subproject change. Do not implement it.`
+        : `Write a plan for the ${subproject} subproject change for the ${variant} variant only`;
       assert.equal(stdout.split(prompt).length - 1, 1, `one prompt names ${subproject}/${variant}`);
     }
   }
   const lines = stdout.split("\n");
-  const start = lines.findIndex((line) => line.includes("[Harness] Starting one session"));
+  const start = lines.findIndex((line) => line.includes("[Harness] Starting the plain sessions"));
   const end = lines.findIndex((line, index) => index > start && line.includes("bench-report"));
   assert.ok(start >= 0 && end > start, "the dry run prints a session block");
   const block = lines.slice(start + 1, end).join("\n");
@@ -140,9 +149,51 @@ check("the jh dry run expands to eight clean session launches", () => {
   execFileSync("sh", ["-n"], { input: block, encoding: "utf-8" });
 });
 
+check("a plain session sees no skill name", () => {
+  const plain = read("playground/agent-prompt-plain.md");
+  const guide = read("playground/guide.md");
+  assert.ok(!/jh/i.test(plain), "the plain prompt names jh");
+  assert.ok(!/jh/i.test(guide), "the shared guide names jh");
+
+  const makefile = read("Makefile");
+  const config = /define GENERATE_HARNESS_CONFIG([\s\S]*?)endef/.exec(makefile);
+  assert.ok(config, "the harness config is defined");
+  assert.ok(!/"jh"/i.test(config[1]), "the harness config names jh");
+  const task = /define PLAIN_TASK([\s\S]*?)endef/.exec(makefile)?.[1] ?? "";
+  assert.ok(!/jh/i.test(task), "the plain task names jh");
+  assert.ok(!task.includes("variant"), "the plain task names a variant");
+
+  const stdout = run("make", ["--no-print-directory", "-n", "benchmark-run"], ROOT);
+  const plainCopy = stdout.indexOf("cp playground/agent-prompt-plain.md");
+  const plainSession = stdout.indexOf("[Harness] Session: python-http-server / plain");
+  const skillCopy = stdout.indexOf("cp SKILL.md");
+  assert.ok(
+    plainCopy >= 0 && plainSession > plainCopy && skillCopy > plainSession,
+    "skill files are seeded after the plain sessions"
+  );
+});
+
+check("bench-update rebuilds an unscored table", () => {
+  const output = execFileSync(
+    "python3",
+    ["scripts/update_readme_benchmarks.py", "--self-test"],
+    { cwd: ROOT, encoding: "utf-8" }
+  );
+  assert.match(output, /self-test passed/);
+  const readme = read("README.md");
+  assert.match(readme, /<!-- BENCHMARK_RESULTS_START -->/);
+  assert.match(readme, /<!-- BENCHMARK_RESULTS_END -->/);
+  const table = readme.split("<!-- BENCHMARK_RESULTS_START -->")[1]
+    .split("<!-- BENCHMARK_RESULTS_END -->")[0];
+  assert.ok(!table.includes("/100"), "the table holds a score");
+  assert.match(table, /\[PLAN\.md\]/, "the table links to the plan files");
+  assert.equal(table.split("[PLAN.md](").length - 1, 8, "the table links every plan");
+});
+
 check("both scanners parse as Python", () => {
   for (const relative of [
     "playground/benchmarks/run_benchmark.py",
+    "scripts/update_readme_benchmarks.py",
     "scripts/test-benchmark-setup.ts",
   ]) {
     assert.ok(fs.existsSync(path.join(ROOT, relative)));
