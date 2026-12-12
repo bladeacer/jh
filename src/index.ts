@@ -792,6 +792,16 @@ export function removeVersionSection(content: string, version: string): string {
   return `${text}\n`;
 }
 
+/** Remove the context block that sits between `# PLAN` and the first version. */
+export function removePlanContext(content: string): string {
+  const lines = content.split("\n");
+  const title = lines[0]?.trim() === "# PLAN" ? "# PLAN" : lines[0] ?? "";
+  const start = lines.findIndex((line, index) => index > 0 && /^##\s+/.test(line.trim()));
+  if (start === -1) return `${title}\n`;
+  const after = lines.slice(start).join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
+  return `${title}\n\n${after}\n`;
+}
+
 export interface ClearResult {
   written: string[];
   kept: string[];
@@ -801,8 +811,8 @@ export interface ClearResult {
 }
 
 /**
- * Write the changelog of a completed version and remove that version from
- * PLAN.md.
+ * Write the changelog of a completed version and remove that version and the
+ * context block from PLAN.md.
  *
  * The action refuses to touch a version that holds an unchecked item. A
  * changelog that already exists is kept unchanged.
@@ -868,7 +878,7 @@ export function clearVersions(
   }
 
   if (!dryRun) {
-    fs.writeFileSync(planPath, content, "utf-8");
+    fs.writeFileSync(planPath, removePlanContext(content), "utf-8");
     writeChangelogIndex(root);
   }
 
@@ -1914,7 +1924,7 @@ function callLccstVerify(serverPath: string, root: string, dryRun: boolean): Pro
         params: {
           protocolVersion: "2025-06-18",
           capabilities: {},
-          clientInfo: { name: "jh", version: "0.6.0" },
+          clientInfo: { name: "jh", version: "0.9.3" },
         },
       }) + "\n",
     );
@@ -2002,7 +2012,7 @@ export async function checkProject(
 // --- MCP server --------------------------------------------------------
 const server = new McpServer({
   name: "jh",
-  version: "0.6.0",
+  version: "0.9.3",
 });
 
 /** Return the SKILL.md file so a host can load the bare skill. */

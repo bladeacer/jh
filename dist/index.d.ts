@@ -118,6 +118,8 @@ export declare function generateChangelog(version: string, features: PlanFeature
 export declare function writeChangelogIndex(root: string): void;
 /** Remove one version section from plan content. */
 export declare function removeVersionSection(content: string, version: string): string;
+/** Remove the context block that sits between `# PLAN` and the first version. */
+export declare function removePlanContext(content: string): string;
 export interface ClearResult {
     written: string[];
     kept: string[];
@@ -126,8 +128,8 @@ export interface ClearResult {
     dry_run: boolean;
 }
 /**
- * Write the changelog of a completed version and remove that version from
- * PLAN.md.
+ * Write the changelog of a completed version and remove that version and the
+ * context block from PLAN.md.
  *
  * The action refuses to touch a version that holds an unchecked item. A
  * changelog that already exists is kept unchanged.
