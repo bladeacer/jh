@@ -1,5 +1,6 @@
 .PHONY: help default build typecheck lint test test_unit test_mcp test_handoff \
-	test_bench_setup benchmark-free benchmark-run bench-preclean bench-model \
+	test_bench_setup test_planning_section sync_planning_section \
+	benchmark-free benchmark-run bench-preclean bench-model \
 	bench-config bench-report bench-cleanup benchmark-dryrun bench-list \
 	bench-update tag release clean
 
@@ -122,6 +123,8 @@ help:
 	@echo "  make test_mcp          Build, then run MCP server integration tests"
 	@echo "  make test_handoff      Test the real jh to lccst check handoff"
 	@echo "  make test_bench_setup  Check the benchmark setup without a model run"
+	@echo "  make test_planning_section  Test the shared section sync"
+	@echo "  make sync_planning_section  Sync the shared section into AGENTS.md files"
 	@echo "  make benchmark-free    Pick a model, then run the full benchmark"
 	@echo "  make bench-list        List the agentic models that the picker offers"
 	@echo "  make bench-model       Check that the harness offers the pinned model"
@@ -155,6 +158,12 @@ test_handoff:
 
 test_bench_setup:
 	pnpm run test:benchmark-setup
+
+test_planning_section:
+	pnpm run test:planning-section
+
+sync_planning_section:
+	pnpm run sync:planning-section
 
 tag: build
 	@echo "[Release] Creating and pushing tag v$(VERSION) with the detected VCS..."

@@ -11,11 +11,13 @@
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "pnpm run test:unit && pnpm run test:benchmark-setup && pnpm run test:mcp",
+    "test": "pnpm run test:unit && pnpm run test:planning-section && pnpm run test:benchmark-setup && pnpm run test:mcp",
     "test:unit": "tsx scripts/test-plan.ts",
+    "test:planning-section": "python3 scripts/test-planning-section.py",
     "test:benchmark-setup": "tsx scripts/test-benchmark-setup.ts",
     "test:mcp": "pnpm run build && tsx scripts/test-connection.ts",
     "bench:list": "tsx scripts/benchmark-picker.ts --list",
+    "sync:planning-section": "python3 scripts/sync-planning-section.py",
     "bump": "tsx scripts/bump-version.ts"
   },
   "engines": {

@@ -1,6 +1,5 @@
 # PLAN
 
-The playground compares plans with and without skills. A plain session must
-never learn that jh exists, so the report measures how the model and provider
-write a plan on their own. Keep the rest of the benchmark target set aligned
-with the sibling lccst project.
+Keep the planning and verification guidance in one canonical document. A
+script copies that section into the AGENTS.md of selected sibling projects,
+changing only the named section. READMEs link to the canonical document.

@@ -186,6 +186,15 @@ versions, and human control. Both repos dogfood jh and lccst during
 development. For more details, see the
 [lccst repository](https://github.com/bladeacer/lccst).
 
+## Planning and verification skills
+
+The shared AGENTS.md section lives in
+[`docs/planning-and-verification-skills.md`](docs/planning-and-verification-skills.md).
+`make sync_planning_section` copies it into jh and the sibling projects that
+hold the same heading. The script changes only that section. See
+[`docs/planning-section-sync.md`](docs/planning-section-sync.md) for project
+selection, check mode, and edits to the shared text.
+
 ## Playground and evaluation
 
 The playground asks a model to write a plan for an lccst subproject change. It
@@ -194,8 +203,13 @@ subprojects are `python-http-server` and `go-login-crud`. Every run holds one
 session per subproject and variant, so it holds eight sessions.
 
 ```bash
-make benchmark-free     # Pick a free model, then write the plans.
-make bench-list         # List the models that the picker offers.
+make benchmark-free     # Pick a model, then run the full benchmark.
+make bench-list         # List the agentic models that the picker offers.
+make bench-model        # Check that the harness offers the pinned model.
+make benchmark-dryrun   # Build MCPs & verify connectivity (no agent session).
+make bench-report       # Collect plans & write the report.
+make bench-update       # Regenerate the README benchmark table.
+make bench-cleanup      # Remove the workspace of a run.
 make test_bench_setup   # Check the run matrix without a model run.
 ```
 
@@ -207,9 +221,14 @@ no tokens. Set `BENCH_ALL_MODELS=1` to offer every model that can do the work.
 Set `BENCH_PICK=0` and pass `HARNESS`, `PROVIDER`, `MODEL_NAME`, and
 `BENCH_MODEL_ID` to choose a model without the picker.
 
-The run happens in a clean room outside the repository. It seeds both skills,
-the guide, the traps, and the prompt. The seeded instructions carry a token
-that the model must state. No rubric reaches the clean room.
+The run happens in a clean room outside the repository. A plain session gets
+only a neutral assignment, the guide, and the run token. No skill file, traps
+file, harness config key, or task text names jh. The skills are seeded only
+after the plain sessions finish. The seeded instructions carry a token that
+the model must state. No rubric reaches the clean room.
+
+`bench-report` collects plans and writes the report. This benchmark records no
+runtime tokens, so it settles no telemetry.
 
 The scanner does not score a plan. It copies every output `PLAN.md` into the
 report folder for manual comparison and writes a report with the file paths,
@@ -217,6 +236,23 @@ line counts, and token counts. Plans differ per model. Read enough runs to see
 whether jh gives scoped, readable plans. See
 [`playground/README.md`](playground/README.md) for the method and the report
 header.
+
+<!-- BENCHMARK_RESULTS_START -->
+
+The table links to each plan. Compare them by hand. It holds no score.
+
+| Agent tag | Subproject | Variant | Plan |
+| --- | --- | --- | --- |
+| `opencode-opencode-hy4-flash-free` | python-http-server | Plain | [PLAN.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/python-http-server-plain/PLAN.md) |
+| `opencode-opencode-hy4-flash-free` | python-http-server | jh | [PLAN.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/python-http-server-jh/PLAN.md) |
+| `opencode-opencode-hy4-flash-free` | python-http-server | lccst | [PLAN.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/python-http-server-lccst/PLAN.md) |
+| `opencode-opencode-hy4-flash-free` | python-http-server | jh + lccst | [PLAN.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/python-http-server-jh-lccst/PLAN.md) |
+| `opencode-opencode-hy4-flash-free` | go-login-crud | Plain | [PLAN.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/go-login-crud-plain/PLAN.md) |
+| `opencode-opencode-hy4-flash-free` | go-login-crud | jh | [PLAN.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/go-login-crud-jh/PLAN.md) |
+| `opencode-opencode-hy4-flash-free` | go-login-crud | lccst | [PLAN.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/go-login-crud-lccst/PLAN.md) |
+| `opencode-opencode-hy4-flash-free` | go-login-crud | jh + lccst | [PLAN.md](playground/benchmarks/opencode-opencode-hy4-flash-free/plans/go-login-crud-jh-lccst/PLAN.md) |
+
+<!-- BENCHMARK_RESULTS_END -->
 
 ### From another project's AGENTS.md
 
