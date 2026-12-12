@@ -59,8 +59,13 @@ make test           # Run unit, benchmark setup, and MCP integration tests.
 make test_unit      # Run plan parser, impl, clear, and tooling tests.
 make test_mcp       # Build, then run the MCP integration test.
 make test_bench_setup # Check the benchmark setup without a model run.
-make benchmark-free # Pick a free model, then run the plan benchmark.
-make bench-list     # List the models that the picker offers.
+make benchmark-free # Pick a model, then run the full benchmark.
+make bench-list     # List the agentic models that the picker offers.
+make bench-model    # Check that the harness offers the pinned model.
+make benchmark-dryrun # Build MCPs & verify connectivity (no agent session).
+make bench-report   # Collect plans & write the report.
+make bench-update   # Regenerate the README benchmark table.
+make bench-cleanup  # Remove the workspace of a run.
 make tag            # Create and push the release tag.
 make clean          # Remove dist/.
 ```
@@ -101,6 +106,8 @@ Use `../jh/SKILL.md` for planning, implementation, version suggestions, and
 commit message suggestions. Use `../lccst/SKILL.md` for verification and commit
 clustering. Read these paths directly when no skill is installed in the host.
 A harness-installed skill or MCP server takes priority over the local files.
+When the work needs several commits, suggest one line that stages each cluster
+and commits it in order, using the VCS that the project uses.
 
 ## Structural Invariants
 

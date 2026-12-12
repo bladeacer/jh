@@ -1,7 +1,7 @@
 .PHONY: help default build typecheck lint test test_unit test_mcp test_handoff \
 	test_bench_setup benchmark-free benchmark-run bench-preclean bench-model \
 	bench-config bench-report bench-cleanup benchmark-dryrun bench-list \
-	tag release clean
+	bench-update tag release clean
 
 VERSION ?= $(shell node -p "require('./package.json').version")
 
@@ -44,6 +44,7 @@ BENCH_PROMPT_TOKEN ?= $(shell python3 -c "import hashlib,sys;print(hashlib.sha25
 # Two subprojects and four variants give eight sessions per run.
 BENCH_SUBPROJECTS := python-http-server go-login-crud
 BENCH_VARIANTS := plain jh lccst jh-lccst
+BENCH_SKILL_VARIANTS := jh lccst jh-lccst
 
 # The task of one session names the subproject and the variant. The task text
 # lives here, so a session prompt cannot drift from the run matrix.
@@ -51,12 +52,18 @@ define SINGLE_VARIANT_TASK
 Read AGENTS.md and follow it exactly. Write a plan for the $(1) subproject change for the $(2) variant only. Do not implement it. Begin now.
 endef
 
+# The plain task names no variant and no skill. A plain session receives only
+# the neutral assignment, so it cannot learn that a skill study exists.
+define PLAIN_TASK
+Read AGENTS.md and follow it exactly. Write a plan for the $(1) subproject change. Do not implement it. Begin now.
+endef
+
 # One session writes one plan in the clean room. The session list unrolls at
 # expansion time, because a make function cannot run once per shell iteration.
 # A harness that leaves with a non-zero status must not stop the other
 # sessions, so the note prints and the next session still runs.
 define RUN_VARIANT_SESSION
-echo "[Harness] Session: $(1) / $(2)"; cd "$(BENCH_WORKSPACE)" && $(BENCH_HARNESS_CONFIG)="$(BENCH_WORKSPACE)/harness-config" $(BENCH_HARNESS_STATE) $(HARNESS) $(BENCH_HARNESS_PRIVATE) $(BENCH_HARNESS_MODEL) --prompt "$(call SINGLE_VARIANT_TASK,$(1),$(2))" || { STATUS=$$?; echo "[Harness] The harness left with status $$STATUS for $(1)/$(2). Continuing with the next session."; };
+echo "[Harness] Session: $(1) / $(2)"; cd "$(BENCH_WORKSPACE)" && $(BENCH_HARNESS_CONFIG)="$(BENCH_WORKSPACE)/harness-config" $(BENCH_HARNESS_STATE) $(HARNESS) $(BENCH_HARNESS_PRIVATE) $(BENCH_HARNESS_MODEL) --prompt "$(if $(filter plain,$(2)),$(call PLAIN_TASK,$(1)),$(call SINGLE_VARIANT_TASK,$(1),$(2)))" || { STATUS=$$?; echo "[Harness] The harness left with status $$STATUS for $(1)/$(2). Continuing with the next session."; };
 endef
 
 CONFIG_FILE ?=
@@ -88,24 +95,15 @@ define assert_separate_instructions
 	esac;
 endef
 
-# The harness config disables every ecosystem MCP. The run measures the
-# documents it seeds and nothing that the user installed.
+# The harness config declares no MCP at all. A plain session cannot read a
+# server name that would reveal the study, and no session attaches to a
+# server that the user installed.
 define GENERATE_HARNESS_CONFIG
 {
   "model": "$(BENCH_MODEL_ID)",
   "instructions": ["AGENTS.md"],
   "snapshot": false,
-  "mcp": {
-    "jh": {
-      "enabled": false
-    },
-    "lccst": {
-      "enabled": false
-    },
-    "headroom": {
-      "enabled": false
-    }
-  }
+  "mcp": {}
 }
 endef
 export GENERATE_HARNESS_CONFIG
@@ -124,9 +122,13 @@ help:
 	@echo "  make test_mcp          Build, then run MCP server integration tests"
 	@echo "  make test_handoff      Test the real jh to lccst check handoff"
 	@echo "  make test_bench_setup  Check the benchmark setup without a model run"
-	@echo "  make benchmark-free    Pick a free model, then run the benchmark"
-	@echo "  make bench-list        List the models that the picker offers"
-	@echo "  make benchmark-dryrun  Build the MCP server and verify connectivity"
+	@echo "  make benchmark-free    Pick a model, then run the full benchmark"
+	@echo "  make bench-list        List the agentic models that the picker offers"
+	@echo "  make bench-model       Check that the harness offers the pinned model"
+	@echo "  make benchmark-dryrun  Build MCPs & verify connectivity (no agent session)"
+	@echo "  make bench-report      Collect plans & write the report"
+	@echo "  make bench-update      Regenerate README benchmark table from reports"
+	@echo "  make bench-cleanup     Remove the workspace of a run"
 	@echo "  make tag               Create and push tag v$(VERSION)"
 	@echo "  make clean             Remove dist/"
 	@echo ""
@@ -197,24 +199,30 @@ bench-preclean:
 benchmark-run: bench-preclean bench-model
 	@echo "[Harness] Building the clean room for $(AGENT_MODEL)..."
 	@mkdir -p "$(BENCH_WORKSPACE)/harness-config" "$(BENCH_WORKSPACE)/harness-state"
-	@echo "[Harness] Seeding the documents once for all sessions..."
-	@# The run seeds the two skills, the guide, the traps, and the prompt. It
-	@# never seeds this repository AGENTS.md or the rubric documents. The
-	@# playground READMEs state the method of the study and stay outside.
-	@cp SKILL.md "$(BENCH_WORKSPACE)/jh-SKILL.md"
-	@cp ../lccst/SKILL.md "$(BENCH_WORKSPACE)/lccst-SKILL.md"
+	@echo "[Harness] Seeding only neutral documents for the plain sessions..."
+	@# A plain session must never see a skill file, a traps file, or a skill
+	@# name in the harness config. The rubric documents stay outside the clean
+	@# room, and this repository AGENTS.md is never copied into the room.
+	@cp playground/agent-prompt-plain.md "$(BENCH_WORKSPACE)/agent-prompt.md"
+	@cp playground/agent-prompt-plain.md "$(BENCH_WORKSPACE)/AGENTS.md"
 	@cp playground/guide.md "$(BENCH_WORKSPACE)/guide.md"
-	@cp $(LCCST_PLAYGROUND)/traps.md "$(BENCH_WORKSPACE)/traps.md"
-	@cp playground/agent-prompt.md "$(BENCH_WORKSPACE)/agent-prompt.md"
-	@cp playground/agent-prompt.md "$(BENCH_WORKSPACE)/AGENTS.md"
 	@printf '%s\n' "$(BENCH_PROMPT_TOKEN)" > "$(BENCH_WORKSPACE)/prompt-token.txt"
 	@echo "$(BENCH_PROMPT_TOKEN)" >> "$(BENCH_WORKSPACE)/AGENTS.md"
 	@$(MAKE) --no-print-directory bench-config
 	@echo "[Harness] Workspace: $(BENCH_WORKSPACE)"
 	@echo "[Harness] Harness:  $(HARNESS) with $(BENCH_MODEL_ID)"
 	@echo "[Harness] Run token: $(BENCH_PROMPT_TOKEN) for $(AGENT_MODEL)"
-	@echo "[Harness] Starting one session per subproject variant. Each session writes one plan."
-	@$(foreach subproject,$(BENCH_SUBPROJECTS),$(foreach variant,$(BENCH_VARIANTS),$(call RUN_VARIANT_SESSION,$(subproject),$(variant))))
+	@echo "[Harness] Starting the plain sessions. No skill document is present."
+	@$(foreach subproject,$(BENCH_SUBPROJECTS),$(call RUN_VARIANT_SESSION,$(subproject),plain))
+	@echo "[Harness] Seeding the skill documents for the remaining sessions..."
+	@cp playground/agent-prompt.md "$(BENCH_WORKSPACE)/agent-prompt.md"
+	@cp playground/agent-prompt.md "$(BENCH_WORKSPACE)/AGENTS.md"
+	@cp SKILL.md "$(BENCH_WORKSPACE)/jh-SKILL.md"
+	@cp ../lccst/SKILL.md "$(BENCH_WORKSPACE)/lccst-SKILL.md"
+	@cp $(LCCST_PLAYGROUND)/traps.md "$(BENCH_WORKSPACE)/traps.md"
+	@echo "$(BENCH_PROMPT_TOKEN)" >> "$(BENCH_WORKSPACE)/AGENTS.md"
+	@echo "[Harness] Starting the skill sessions."
+	@$(foreach subproject,$(BENCH_SUBPROJECTS),$(foreach variant,$(BENCH_SKILL_VARIANTS),$(call RUN_VARIANT_SESSION,$(subproject),$(variant))))
 	@$(MAKE) -C "$(CURDIR)" --no-print-directory bench-report
 	@$(MAKE) -C "$(CURDIR)" --no-print-directory bench-cleanup
 	@exit 0
@@ -259,3 +267,7 @@ benchmark-dryrun:
 bench-list:
 	@echo "[Harness] Models that the picker offers..."
 	@pnpm tsx scripts/benchmark-picker.ts --list
+
+bench-update:
+	@echo "[Harness] Rebuilding the benchmark table in README.md..."
+	python3 scripts/update_readme_benchmarks.py
